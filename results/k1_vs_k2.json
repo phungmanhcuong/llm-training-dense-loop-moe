@@ -1,0 +1,47 @@
+{
+  "what": "best test accuracy seen during training, per chain length",
+  "source": "run report of 7 Sep 2026; the full K2 history and model were kept in a cloud storage bucket that no longer exists",
+  "K1_plain_8_layers": {
+    "steps": 449000,
+    "non_embedding_parameters": 6341632,
+    "recorded": {
+      "2": 0.998,
+      "3": 0.97,
+      "4": 0.931,
+      "5": 0.885,
+      "6": 0.804,
+      "8": 0.532,
+      "10": 0.263,
+      "12": 0.098,
+      "16": 0.022
+    },
+    "recomputed_from_history": {
+      "2": 0.998,
+      "3": 0.97,
+      "4": 0.931,
+      "5": 0.885,
+      "6": 0.804,
+      "8": 0.532,
+      "10": 0.263,
+      "12": 0.098,
+      "16": 0.022
+    },
+    "L_star": 3
+  },
+  "K2_looped_8x2": {
+    "steps": 120000,
+    "non_embedding_parameters": 6341632,
+    "recorded": {
+      "2": 0.994,
+      "3": 0.993,
+      "4": 0.988,
+      "5": 0.986,
+      "6": 0.97,
+      "8": 0.925,
+      "10": 0.818,
+      "12": 0.63,
+      "16": 0.248
+    },
+    "L_star": 6
+  }
+}

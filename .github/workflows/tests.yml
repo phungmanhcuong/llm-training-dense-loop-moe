@@ -1,0 +1,40 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install (CPU-only PyTorch)
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install pytest ruff
+      - name: Lint
+        run: ruff check .
+      - name: Build the training split and check the shipped test split
+        run: python src/make_dataset.py data/dataset_ladder_v2
+      - name: Unit tests and docs-match-data test
+        run: python -m pytest -q
+      - name: Train one tiny model of each family, then score one
+        run: |
+          COMMON="--fresh --data data/dataset_ladder_v2 --layers 2 --d 32 --dff 64 --heads 2 --pos rope --steps 20 --batch 16 --every 10 --dev cpu --no-amp --no-compile --no-fused --no-bucket"
+          python src/train_loop.py $COMMON --loops 1 --ckpt_dir runs/dense --out runs/dense.json
+          python src/train_loop.py $COMMON --loops 2 --ckpt_dir runs/looped --out runs/looped.json
+          python src/train_moe.py $COMMON --experts 4 --topk 2 --ckpt_dir runs/moe --out runs/moe.json
+          python src/score_model.py runs/moe/ckpt_final.pt

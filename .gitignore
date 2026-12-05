@@ -1,0 +1,15 @@
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.venv/
+*.egg-info/
+
+# Built by src/make_dataset.py (19 MB); see README "Quick start"
+data/*/train.jsonl
+data/.*.rebuild-*/
+
+# Training output and model files (models are published as a GitHub release)
+ckpt*/
+runs/
+*.pt
+*.safetensors

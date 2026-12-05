@@ -1,0 +1,117 @@
+AdamW groups: 610 decayed (wd=1.0) | 690 NOT decayed (1-D params and every router)
+train 400,000 | test 9,000 | vocab 122 | seq 18
+arm: layers=32 loops=1 depth=32 init_depth=32 pos=rope non-emb params 151,473,152
+cfg: {"amp": true, "aux_alpha": 0.1, "batch": 512, "bench": 0, "bench_skip": 0, "bucket": true, "ckpt_dir": "", "ckpt_every": 10000, "clip": 5.0, "compile": true, "compile_mode": "reduce-overhead", "cot": false, "d": 256, "damp": false, "damp_compensate": false, "data": "dataset_ladder_v2", "dev": "cuda", "dff": 1024, "dispatch": "static", "every": 1000, "experts": 16, "family": "moe", "fresh": true, "fused": true, "heads": 4, "init_depth": 0, "interrupt_after": 0, "layers": 32, "legacy_resume": false, "limit": 0, "loop_norm": "inside", "loops": 1, "lr": 7.6e-05, "moe_every": 2, "moe_offset": 0, "out": "runs/D_s31337000.json", "pos": "rope", "resume": "", "s3_secs": 1200, "s3_uri": "", "seed": 31337000, "steps": 50000, "stop_requested": false, "tf32": false, "topk": 2, "warmup": 500, "wd": 1.0, "z_beta": 0.001}
+MoE: dispatch=static conservative aux enclosure=(0.0, 8.0); sink construction reference=0.533333
+    1000 loss 4.8894 ce 4.7842 tr 0.004 | L2 0.011 L3 0.008 L4 0.007 L5 0.009 L6 0.004 L8 0.007 L10 0.009 L12 0.012 L16 0.011 | L*=0
+    2000 loss 4.8880 ce 4.7844 tr 0.010 | L2 0.006 L3 0.007 L4 0.010 L5 0.006 L6 0.007 L8 0.010 L10 0.005 L12 0.005 L16 0.007 | L*=0
+    3000 loss 4.8856 ce 4.7833 tr 0.010 | L2 0.001 L3 0.006 L4 0.018 L5 0.012 L6 0.011 L8 0.010 L10 0.007 L12 0.014 L16 0.013 | L*=0
+train 400,000 | test 9,000 | vocab 122 | seq 18
+arm: layers=32 loops=1 depth=32 pos=rope non-emb params 151,473,152
+MoE: E=16 k=2 moe_every=2 -> 16/32 MoE blocks | aux_alpha=0.1 z_beta=0.001 | aux range [0.5333, 8]  (1.0 = uniform, NOT the floor)
+cfg: amp=True aux_alpha=0.1 batch=512 bench=0 bench_skip=0 bucket=True ckpt_every=10000 clip=5.0 compile=True compile_mode=reduce-overhead d=256 dff=1024 every=1000 experts=16 fused=True heads=4 layers=32 limit=0 loops=1 lr=7.6e-05 moe_every=2 moe_offset=0 pos=rope s3_secs=1200 s3_uri= seed=31337 steps=50000 tf32=False topk=2 warmup=500 wd=1.0 z_beta=0.001
+torch.compile mode=reduce-overhead
+bf16 autocast enabled
+AdamW groups: 610 decayed (wd=1.0) | 690 NOT decayed (1-D params and every router)
+resumed from ck_D_s31337/ckpt_latest.pt at step 1,000 (1302/1302 tensors, 100.0%)
+     2000 loss 4.8884 tr 0.004 trL2+ 0.004 | L2 0.001 L3 0.006 L4 0.004 L5 0.007 L6 0.012 L8 0.009 L10 0.009 L12 0.004 L16 0.004 | L*=0 | 543s
+          router: prob_lift 0.0104 (max_prob 0.1072 vs uniform 0.0625) | max_share 0.2350 | dead 35 | eff 11.74/16 | aux 1.0191 | ROUTER-NOT-ROUTING
+     3000 loss 4.3267 tr 0.014 trL2+ 0.014 | L2 0.018 L3 0.011 L4 0.018 L5 0.013 L6 0.012 L8 0.014 L10 0.009 L12 0.006 L16 0.008 | L*=0 | 1101s
+          router: prob_lift 0.0109 (max_prob 0.1240 vs uniform 0.0625) | max_share 0.2604 | dead 32 | eff 11.41/16 | aux 1.0123 | ROUTER-NOT-ROUTING
+          🔴 ROUTER-NOT-ROUTING at step 3000 -- results from this run are NOT interpretable as an expert-count effect
+     4000 loss 4.2483 tr 0.020 trL2+ 0.020 | L2 0.020 L3 0.008 L4 0.015 L5 0.015 L6 0.015 L8 0.017 L10 0.021 L12 0.016 L16 0.014 | L*=0 | 1655s
+          router: prob_lift 0.0102 (max_prob 0.1355 vs uniform 0.0625) | max_share 0.2579 | dead 40 | eff 11.13/16 | aux 1.0143 | ROUTER-NOT-ROUTING
+          🔴 ROUTER-NOT-ROUTING at step 4000 -- results from this run are NOT interpretable as an expert-count effect
+     5000 loss 4.2279 tr 0.012 trL2+ 0.012 | L2 0.019 L3 0.025 L4 0.024 L5 0.018 L6 0.016 L8 0.014 L10 0.023 L12 0.012 L16 0.010 | L*=0 | 2209s
+          router: prob_lift 0.0108 (max_prob 0.1416 vs uniform 0.0625) | max_share 0.2820 | dead 49 | eff 10.26/16 | aux 1.0220 | ROUTER-NOT-ROUTING
+          🔴 ROUTER-NOT-ROUTING at step 5000 -- results from this run are NOT interpretable as an expert-count effect
+     6000 loss 4.2112 tr 0.012 trL2+ 0.012 | L2 0.020 L3 0.021 L4 0.017 L5 0.013 L6 0.023 L8 0.015 L10 0.019 L12 0.020 L16 0.017 | L*=0 | 2767s
+          router: prob_lift 0.0119 (max_prob 0.1485 vs uniform 0.0625) | max_share 0.2584 | dead 38 | eff 10.68/16 | aux 1.0297 | ROUTER-NOT-ROUTING
+          🔴 ROUTER-NOT-ROUTING at step 6000 -- results from this run are NOT interpretable as an expert-count effect
+     7000 loss 4.2022 tr 0.010 trL2+ 0.010 | L2 0.016 L3 0.020 L4 0.022 L5 0.012 L6 0.015 L8 0.022 L10 0.019 L12 0.016 L16 0.019 | L*=0 | 3319s
+          router: prob_lift 0.0118 (max_prob 0.1261 vs uniform 0.0625) | max_share 0.3091 | dead 52 | eff 9.99/16 | aux 1.0215 | ROUTER-NOT-ROUTING
+          🔴 ROUTER-NOT-ROUTING at step 7000 -- results from this run are NOT interpretable as an expert-count effect
+     8000 loss 4.2169 tr 0.014 trL2+ 0.014 | L2 0.012 L3 0.020 L4 0.019 L5 0.028 L6 0.011 L8 0.017 L10 0.011 L12 0.006 L16 0.011 | L*=0 | 3872s
+          router: prob_lift 0.0115 (max_prob 0.1155 vs uniform 0.0625) | max_share 0.3455 | dead 63 | eff 9.60/16 | aux 1.0190 | ROUTER-NOT-ROUTING
+          🔴 ROUTER-NOT-ROUTING at step 8000 -- results from this run are NOT interpretable as an expert-count effect
+     9000 loss 4.2043 tr 0.012 trL2+ 0.012 | L2 0.011 L3 0.019 L4 0.022 L5 0.014 L6 0.015 L8 0.011 L10 0.018 L12 0.017 L16 0.022 | L*=0 | 4429s
+          router: prob_lift 0.0144 (max_prob 0.1318 vs uniform 0.0625) | max_share 0.3059 | dead 68 | eff 9.34/16 | aux 1.0205 | ROUTER-NOT-ROUTING
+          🔴 ROUTER-NOT-ROUTING at step 9000 -- results from this run are NOT interpretable as an expert-count effect
+    10000 loss 4.2068 tr 0.016 trL2+ 0.016 | L2 0.011 L3 0.014 L4 0.018 L5 0.014 L6 0.008 L8 0.017 L10 0.018 L12 0.016 L16 0.014 | L*=0 | 4981s
+          router: prob_lift 0.0138 (max_prob 0.1200 vs uniform 0.0625) | max_share 0.3736 | dead 67 | eff 9.15/16 | aux 1.0242 | ROUTER-NOT-ROUTING
+          🔴 ROUTER-NOT-ROUTING at step 10000 -- results from this run are NOT interpretable as an expert-count effect
+    11000 loss 4.2027 tr 0.018 trL2+ 0.018 | L2 0.017 L3 0.021 L4 0.020 L5 0.011 L6 0.009 L8 0.016 L10 0.019 L12 0.016 L16 0.015 | L*=0 | 5536s
+          router: prob_lift 0.0135 (max_prob 0.1229 vs uniform 0.0625) | max_share 0.2870 | dead 70 | eff 9.09/16 | aux 1.0281 | ROUTER-NOT-ROUTING
+          🔴 ROUTER-NOT-ROUTING at step 11000 -- results from this run are NOT interpretable as an expert-count effect
+    12000 loss 4.2091 tr 0.014 trL2+ 0.014 | L2 0.011 L3 0.013 L4 0.026 L5 0.014 L6 0.018 L8 0.013 L10 0.015 L12 0.020 L16 0.016 | L*=0 | 6093s
+          router: prob_lift 0.0144 (max_prob 0.1238 vs uniform 0.0625) | max_share 0.2739 | dead 64 | eff 9.26/16 | aux 1.0234 | ROUTER-NOT-ROUTING
+          🔴 ROUTER-NOT-ROUTING at step 12000 -- results from this run are NOT interpretable as an expert-count effect
+    13000 loss 4.2039 tr 0.010 trL2+ 0.010 | L2 0.013 L3 0.015 L4 0.021 L5 0.016 L6 0.016 L8 0.017 L10 0.014 L12 0.015 L16 0.023 | L*=0 | 6645s
+          router: prob_lift 0.0150 (max_prob 0.1215 vs uniform 0.0625) | max_share 0.3782 | dead 66 | eff 9.45/16 | aux 1.0206 | ROUTER-NOT-ROUTING
+          🔴 ROUTER-NOT-ROUTING at step 13000 -- results from this run are NOT interpretable as an expert-count effect
+    14000 loss 4.1958 tr 0.021 trL2+ 0.021 | L2 0.014 L3 0.022 L4 0.020 L5 0.018 L6 0.016 L8 0.011 L10 0.017 L12 0.013 L16 0.017 | L*=0 | 7198s
+          router: prob_lift 0.0148 (max_prob 0.1230 vs uniform 0.0625) | max_share 0.2906 | dead 58 | eff 9.55/16 | aux 1.0235 | ROUTER-NOT-ROUTING
+          🔴 ROUTER-NOT-ROUTING at step 14000 -- results from this run are NOT interpretable as an expert-count effect
+    15000 loss 4.1993 tr 0.023 trL2+ 0.023 | L2 0.015 L3 0.014 L4 0.018 L5 0.016 L6 0.017 L8 0.017 L10 0.015 L12 0.014 L16 0.013 | L*=0 | 7755s
+          router: prob_lift 0.0182 (max_prob 0.1307 vs uniform 0.0625) | max_share 0.3018 | dead 62 | eff 9.57/16 | aux 1.0267 | ROUTER-NOT-ROUTING
+          🔴 ROUTER-NOT-ROUTING at step 15000 -- results from this run are NOT interpretable as an expert-count effect
+    16000 loss 4.1611 tr 0.021 trL2+ 0.021 | L2 0.020 L3 0.011 L4 0.018 L5 0.014 L6 0.020 L8 0.015 L10 0.018 L12 0.016 L16 0.018 | L*=0 | 8309s
+          router: prob_lift 0.0187 (max_prob 0.1291 vs uniform 0.0625) | max_share 0.2863 | dead 64 | eff 9.38/16 | aux 1.0321 | ROUTER-NOT-ROUTING
+          🔴 ROUTER-NOT-ROUTING at step 16000 -- results from this run are NOT interpretable as an expert-count effect
+    17000 loss 4.0425 tr 0.027 trL2+ 0.027 | L2 0.039 L3 0.014 L4 0.019 L5 0.023 L6 0.019 L8 0.016 L10 0.017 L12 0.010 L16 0.020 | L*=0 | 8864s
+          router: prob_lift 0.0203 (max_prob 0.1396 vs uniform 0.0625) | max_share 0.2522 | dead 53 | eff 10.29/16 | aux 1.0367 | DEAD-EXPERTS
+          🔴 DEAD-EXPERTS at step 17000 -- results from this run are NOT interpretable as an expert-count effect
+    18000 loss 4.0523 tr 0.031 trL2+ 0.031 | L2 0.062 L3 0.019 L4 0.017 L5 0.012 L6 0.021 L8 0.015 L10 0.018 L12 0.011 L16 0.014 | L*=0 | 9424s
+          router: prob_lift 0.0229 (max_prob 0.1550 vs uniform 0.0625) | max_share 0.2861 | dead 61 | eff 9.66/16 | aux 1.0528 | DEAD-EXPERTS
+          🔴 DEAD-EXPERTS at step 18000 -- results from this run are NOT interpretable as an expert-count effect
+    19000 loss 3.9478 tr 0.037 trL2+ 0.037 | L2 0.069 L3 0.016 L4 0.020 L5 0.016 L6 0.010 L8 0.016 L10 0.017 L12 0.018 L16 0.018 | L*=0 | 9981s
+          router: prob_lift 0.0241 (max_prob 0.1774 vs uniform 0.0625) | max_share 0.2369 | dead 45 | eff 10.39/16 | aux 1.0588 | DEAD-EXPERTS
+          🔴 DEAD-EXPERTS at step 19000 -- results from this run are NOT interpretable as an expert-count effect
+    20000 loss 3.9969 tr 0.037 trL2+ 0.037 | L2 0.086 L3 0.022 L4 0.023 L5 0.014 L6 0.020 L8 0.007 L10 0.015 L12 0.016 L16 0.022 | L*=0 | 10540s
+          router: prob_lift 0.0220 (max_prob 0.2076 vs uniform 0.0625) | max_share 0.2248 | dead 56 | eff 10.29/16 | aux 1.0666 | DEAD-EXPERTS
+          🔴 DEAD-EXPERTS at step 20000 -- results from this run are NOT interpretable as an expert-count effect
+    21000 loss 3.9249 tr 0.041 trL2+ 0.041 | L2 0.075 L3 0.016 L4 0.012 L5 0.015 L6 0.012 L8 0.012 L10 0.016 L12 0.018 L16 0.021 | L*=0 | 11099s
+          router: prob_lift 0.0280 (max_prob 0.2238 vs uniform 0.0625) | max_share 0.2573 | dead 55 | eff 10.63/16 | aux 1.0763 | DEAD-EXPERTS
+          🔴 DEAD-EXPERTS at step 21000 -- results from this run are NOT interpretable as an expert-count effect
+    22000 loss 3.9472 tr 0.033 trL2+ 0.033 | L2 0.106 L3 0.018 L4 0.015 L5 0.017 L6 0.017 L8 0.011 L10 0.022 L12 0.014 L16 0.020 | L*=0 | 11654s
+          router: prob_lift 0.0320 (max_prob 0.2340 vs uniform 0.0625) | max_share 0.2123 | dead 55 | eff 10.46/16 | aux 1.0802 | DEAD-EXPERTS
+          🔴 DEAD-EXPERTS at step 22000 -- results from this run are NOT interpretable as an expert-count effect
+    23000 loss 3.9610 tr 0.033 trL2+ 0.033 | L2 0.108 L3 0.025 L4 0.017 L5 0.013 L6 0.022 L8 0.016 L10 0.014 L12 0.012 L16 0.011 | L*=0 | 12204s
+          router: prob_lift 0.0311 (max_prob 0.2531 vs uniform 0.0625) | max_share 0.2632 | dead 62 | eff 9.92/16 | aux 1.1035 | DEAD-EXPERTS
+          🔴 DEAD-EXPERTS at step 23000 -- results from this run are NOT interpretable as an expert-count effect
+    24000 loss 3.9091 tr 0.055 trL2+ 0.055 | L2 0.085 L3 0.022 L4 0.016 L5 0.019 L6 0.023 L8 0.010 L10 0.015 L12 0.014 L16 0.020 | L*=0 | 12759s
+          router: prob_lift 0.0317 (max_prob 0.2617 vs uniform 0.0625) | max_share 0.2199 | dead 56 | eff 10.51/16 | aux 1.0881 | DEAD-EXPERTS
+          🔴 DEAD-EXPERTS at step 24000 -- results from this run are NOT interpretable as an expert-count effect
+AdamW groups: 610 decayed (wd=1.0) | 690 NOT decayed (1-D params and every router)
+resumed from ck_D_s31337/ckpt_latest.pt at 24,001 completed updates
+train 400,000 | test 9,000 | vocab 122 | seq 18
+arm: layers=32 loops=1 depth=32 init_depth=32 pos=rope non-emb params 151,473,152
+cfg: {"amp": true, "aux_alpha": 0.1, "batch": 512, "bench": 0, "bench_skip": 0, "bucket": true, "ckpt_dir": "", "ckpt_every": 10000, "clip": 5.0, "compile": true, "compile_mode": "reduce-overhead", "cot": false, "d": 256, "damp": false, "damp_compensate": false, "data": "dataset_ladder_v2", "dev": "cuda", "dff": 1024, "dispatch": "static", "every": 1000, "experts": 16, "family": "moe", "fresh": false, "fused": true, "heads": 4, "init_depth": 0, "interrupt_after": 0, "layers": 32, "legacy_resume": true, "limit": 0, "loop_norm": "inside", "loops": 1, "lr": 7.6e-05, "moe_every": 2, "moe_offset": 0, "out": "runs/D_s31337.json", "pos": "rope", "resume": "ck_D_s31337/ckpt_latest.pt", "s3_secs": 1200, "s3_uri": "", "seed": 31337, "steps": 50001, "stop_requested": false, "tf32": false, "topk": 2, "warmup": 500, "wd": 1.0, "z_beta": 0.001}
+MoE: dispatch=static conservative aux enclosure=(0.0, 8.0); sink construction reference=0.533333
+   25000 loss 3.9158 ce 3.8145 tr 0.049 | L2 0.113 L3 0.018 L4 0.017 L5 0.017 L6 0.015 L8 0.020 L10 0.013 L12 0.015 L16 0.016 | L*=0
+   26000 loss 3.9574 ce 3.8560 tr 0.055 | L2 0.103 L3 0.021 L4 0.025 L5 0.016 L6 0.024 L8 0.018 L10 0.008 L12 0.013 L16 0.012 | L*=0
+   27000 loss 3.9463 ce 3.8456 tr 0.049 | L2 0.110 L3 0.012 L4 0.019 L5 0.011 L6 0.019 L8 0.016 L10 0.017 L12 0.017 L16 0.014 | L*=0
+   28000 loss 3.8599 ce 3.7590 tr 0.082 | L2 0.187 L3 0.024 L4 0.020 L5 0.017 L6 0.025 L8 0.017 L10 0.012 L12 0.011 L16 0.012 | L*=0
+   29000 loss 3.8419 ce 3.7411 tr 0.086 | L2 0.266 L3 0.015 L4 0.018 L5 0.015 L6 0.020 L8 0.019 L10 0.013 L12 0.015 L16 0.020 | L*=0
+   30000 loss 3.8200 ce 3.7189 tr 0.090 | L2 0.291 L3 0.016 L4 0.019 L5 0.015 L6 0.016 L8 0.016 L10 0.017 L12 0.016 L16 0.021 | L*=0
+   31000 loss 3.8528 ce 3.7516 tr 0.096 | L2 0.333 L3 0.021 L4 0.014 L5 0.016 L6 0.018 L8 0.021 L10 0.012 L12 0.017 L16 0.019 | L*=0
+   32000 loss 3.6585 ce 3.5576 tr 0.121 | L2 0.320 L3 0.018 L4 0.017 L5 0.021 L6 0.012 L8 0.012 L10 0.012 L12 0.019 L16 0.016 | L*=0
+   33000 loss 3.7420 ce 3.6409 tr 0.123 | L2 0.349 L3 0.027 L4 0.020 L5 0.018 L6 0.016 L8 0.019 L10 0.016 L12 0.019 L16 0.019 | L*=0
+   34000 loss 3.7231 ce 3.6220 tr 0.102 | L2 0.312 L3 0.023 L4 0.014 L5 0.012 L6 0.016 L8 0.014 L10 0.017 L12 0.024 L16 0.014 | L*=0
+   35000 loss 3.7158 ce 3.6149 tr 0.127 | L2 0.362 L3 0.023 L4 0.022 L5 0.026 L6 0.021 L8 0.016 L10 0.018 L12 0.013 L16 0.018 | L*=0
+   36000 loss 3.8074 ce 3.7065 tr 0.102 | L2 0.369 L3 0.025 L4 0.027 L5 0.015 L6 0.018 L8 0.007 L10 0.018 L12 0.009 L16 0.015 | L*=0
+   37000 loss 3.7931 ce 3.6922 tr 0.107 | L2 0.367 L3 0.020 L4 0.022 L5 0.010 L6 0.017 L8 0.014 L10 0.012 L12 0.012 L16 0.017 | L*=0
+   38000 loss 3.7305 ce 3.6297 tr 0.135 | L2 0.365 L3 0.023 L4 0.021 L5 0.017 L6 0.020 L8 0.019 L10 0.014 L12 0.021 L16 0.012 | L*=0
+   39000 loss 3.7587 ce 3.6580 tr 0.111 | L2 0.374 L3 0.022 L4 0.008 L5 0.020 L6 0.013 L8 0.017 L10 0.018 L12 0.014 L16 0.018 | L*=0
+   40000 loss 3.6359 ce 3.5351 tr 0.148 | L2 0.386 L3 0.021 L4 0.024 L5 0.019 L6 0.014 L8 0.012 L10 0.013 L12 0.020 L16 0.012 | L*=0
+   41000 loss 3.7305 ce 3.6296 tr 0.125 | L2 0.375 L3 0.029 L4 0.025 L5 0.014 L6 0.021 L8 0.012 L10 0.019 L12 0.014 L16 0.018 | L*=0
+   42000 loss 3.6462 ce 3.5451 tr 0.135 | L2 0.384 L3 0.036 L4 0.020 L5 0.017 L6 0.017 L8 0.011 L10 0.013 L12 0.017 L16 0.017 | L*=0
+   43000 loss 3.7235 ce 3.6223 tr 0.117 | L2 0.354 L3 0.031 L4 0.021 L5 0.014 L6 0.018 L8 0.016 L10 0.017 L12 0.017 L16 0.023 | L*=0
+   44000 loss 3.6526 ce 3.5515 tr 0.137 | L2 0.376 L3 0.029 L4 0.010 L5 0.016 L6 0.025 L8 0.014 L10 0.018 L12 0.019 L16 0.027 | L*=0
+   45000 loss 3.7071 ce 3.6060 tr 0.123 | L2 0.376 L3 0.030 L4 0.010 L5 0.013 L6 0.014 L8 0.020 L10 0.010 L12 0.013 L16 0.017 | L*=0
+   46000 loss 3.5946 ce 3.4940 tr 0.150 | L2 0.384 L3 0.027 L4 0.024 L5 0.018 L6 0.014 L8 0.017 L10 0.012 L12 0.019 L16 0.026 | L*=0
+   47000 loss 3.7449 ce 3.6438 tr 0.111 | L2 0.397 L3 0.027 L4 0.012 L5 0.016 L6 0.015 L8 0.017 L10 0.009 L12 0.021 L16 0.021 | L*=0
+   48000 loss 3.5865 ce 3.4855 tr 0.160 | L2 0.396 L3 0.030 L4 0.017 L5 0.023 L6 0.015 L8 0.014 L10 0.012 L12 0.015 L16 0.020 | L*=0
+   49000 loss 3.6082 ce 3.5073 tr 0.139 | L2 0.395 L3 0.028 L4 0.023 L5 0.016 L6 0.023 L8 0.017 L10 0.009 L12 0.010 L16 0.016 | L*=0
+   50000 loss 3.6008 ce 3.4999 tr 0.150 | L2 0.392 L3 0.031 L4 0.027 L5 0.016 L6 0.014 L8 0.022 L10 0.013 L12 0.018 L16 0.020 | L*=0
+   50001 loss 3.6359 ce 3.5350 tr 0.137 | L2 0.393 L3 0.031 L4 0.022 L5 0.018 L6 0.013 L8 0.021 L10 0.014 L12 0.017 L16 0.024 | L*=0
