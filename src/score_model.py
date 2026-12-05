@@ -74,9 +74,16 @@ def score(model_path, data_dir):
          "largest_share": round(row["max_share"], 3)}
         for row in router["per_application"]
     ]
+    if config["family"] == "moe":
+        kind = "MoE"
+    elif int(config.get("loops", 1)) > 1:
+        kind = "looped"
+    else:
+        kind = "dense"
     return {
         "model": Path(model_path).name,
         "family": config["family"],
+        "kind": kind,
         "step": config.get("step"),
         "parameters": sum(value.numel() for value in model.state_dict().values()),
         "accuracy": {str(level): round(value, 4) for level, value in accuracy.items()},
@@ -94,7 +101,7 @@ def main():
     options = cli.parse_args()
 
     result = score(options.model, options.data)
-    print(f"{result['model']}: {result['family']}, step {result['step']}, "
+    print(f"{result['model']}: {result['kind']}, step {result['step']}, "
           f"{result['parameters']:,} parameters")
     print("  chain length  " + "  ".join(f"{level:>5}" for level in result["accuracy"]))
     print("  accuracy      " + "  ".join(f"{value:5.3f}" for value in result["accuracy"].values()))
