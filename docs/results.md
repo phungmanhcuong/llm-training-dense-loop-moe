@@ -42,19 +42,26 @@ parameters of 8. Both models below have **6,341,632** parameters
 | Training steps | 449,000 | 120,000 |
 
 - The looped model is better at every length from 3 up, after about a quarter of the steps.
-- These are the **best** scores seen during each run (one test every 1,000 steps), so they
-  read a little high. K1's were recomputed here from its full history and match the run
+- These are the **best** scores seen at each length during each run (one test every 1,000
+  steps). The best at one length can come from a different step than the best at another, so
+  they read a little high. K1's were recomputed here from its full history and match the run
   report exactly. K2's full history and model were kept in a cloud storage bucket that no
   longer exists, so its numbers come from the run report alone.
 - Not perfectly matched: K1 used `torch.compile` and K2 did not, and the looped model's
-  output layers start at a smaller scale.
+  output layers start at a smaller scale. Each side is one run.
+- Both used a learning rate of 3.8e-4. A plain 8-layer model trained differently did better
+  than K1: `dense-8layer-run8` (9e-05 learning rate, learned positions) reached
+  L\* 5 (section 7). So 3 is not the limit for 8 plain layers.
 
 ## 2. More layers
 
-The deeper models were *grown*: the trained smaller model was copied into the first layers
-and the new layers started as copies that change nothing, so the grown model began with
-exactly the smaller model's answers. Each control kept the smaller model and only restarted
-its optimizer, which the growing step also does.
+The deeper models were *grown*: the trained layers were copied into every second layer of a
+model twice as deep, and the new layers in between started with their output weights at zero,
+so they changed nothing. The grown model began with exactly the smaller model's answers
+(checked in full precision: a difference of 0). Each control kept the smaller model and only
+restarted its optimizer, which the growing step also does. The first test ("step 0") was taken
+after the first training update, so the two sides already differ there by a few tenths of a
+percentage point.
 
 **8 → 16 layers** (cells show 16 layers vs 8 layers):
 
@@ -74,8 +81,12 @@ its optimizer, which the growing step also does.
 
 - Going from 8 to 16 layers helped clearly: by step 50,000, L\* 5 vs 2, and
   at length 8 86.1% vs 46.7%.
-- Going from 16 to 32 layers did nothing for the first 11,000 steps, then pulled ahead: at
-  step 24,000, length 16 is 37.6% vs 24.4%.
+- Going from 16 to 32 layers helped less, and only after a while. Before step 9,000 the
+  two traded places from test to test (32 layers ahead at length 16 in 5 of 9
+  tests); from step 9,000 on, 32 layers were ahead at length 16 in every test, and at
+  step 24,000 length 16 is 37.6% vs 24.4%.
+- The control stopped at step 24,000. The 32-layer run went on alone at the same rate and
+  slipped back later: at step 80,000 it was at L\* 5, with length 16 at 30.2%.
 
 ## 3. A lower learning rate
 
@@ -88,9 +99,15 @@ rate vs the full rate of 3.8e-4):
 | 24,000 | 6 vs 5 | 94.5% vs 84.5% | 80.8% vs 63.1% | 45.6% vs 24.4% |
 
 At a fifth of the learning rate, the model reached L\* = 8 within 3,000 steps; at the full
-rate it stayed at 5. This was the biggest single gain in the project. A run that has
-stopped improving should get a lower learning rate before anyone concludes that the model is
-too small.
+rate it stayed at 5. It did not hold that peak: at step 50,000 it was at L\* 6,
+and length 16 had dropped from 53.5% to 42.0%. At step 24,000, the last test
+both runs reached, it was still ahead: L\* 6 vs 5.
+
+This gain was as large as the ones from looping or from more layers, and it cost nothing: the
+model stayed the same. All runs here kept the learning rate constant after the warm-up, with
+no decay. Lowering it partway does by hand what the decay in most training recipes does. A run
+that has stopped improving should get a lower learning rate before anyone concludes that the
+model is too small.
 
 ## 4. Dense vs mixture-of-experts
 
@@ -128,7 +145,9 @@ learning rates, so that gap is no evidence for experts.
 ## 5. One MoE recipe, nine seeds
 
 A bigger MoE (32 layers, 16 experts, 151 million parameters) was trained 9 times with the same
-settings and different random seeds.
+settings and different random seeds. Each run that went the distance was stopped once and
+continued from its last save, between steps 1,000 and 12,000. Its log starts
+there, so the first steps are not shown.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/moe-seeds-dark.svg">
@@ -148,25 +167,30 @@ settings and different random seeds.
 | 31337000 | 3,000 | 0 (log stops early) | 4.886 | - |
 
 - 6 of the 8 runs that went the distance learned the task; the best reached L\* = 12.
-- 2 runs never learned: their loss stayed near the level of guessing.
-- The trainer printed router warnings in almost every run. A later review of the trainer found
-  that this version of the check also fires on normal behaviour (with 2 of 16 experts per
-  token, some experts are always idle), so the warnings are listed but not used as evidence.
+- 2 runs never learned the task. Their loss did fall below the guessing level
+  (4.1 and 3.6, against 4.79), but at the end they still got only
+  1.3% to 3.1% of the chains of length 3 or more right (guessing gets 0.8%).
+- The trainer printed router warnings in almost every run. They also fire on healthy runs: the
+  best seed, 2024, printed DEAD-EXPERTS and ROUTER-NOT-ROUTING and still reached
+  L\* = 12. So the warnings are listed but not used as evidence.
 
 One run of a recipe is not enough to judge it.
 
 ## 6. Training speed on one GPU
 
-Milliseconds per training step on one NVIDIA L4 (batch 512), measured twice in opposite orders.
+Milliseconds per training step on one NVIDIA L4 (batch 512). Each setup was timed twice: once
+in a first round, then again in a second round run in the opposite order.
 
 | Setup | Layers × loops | Depth | Parameters (no embedding) | ms per step | Mean |
 |---|---|---|---|---|---|
-| K1: plain | 8 × 1 | 8 | 6,341,632 | 23.9 and 24.0 | 23.9 |
+| K1: plain | 8 × 1 | 8 | 6,341,632 | 24.0 (second run missing) | 24.0 |
 | K2: looped | 8 × 2 | 16 | 6,341,632 | 46.2 and 46.8 | 46.5 |
 | D16: plain | 16 × 1 | 16 | 12,651,520 | 47.9 and 48.6 | 48.2 |
 | K4: looped | 8 × 4 | 32 | 6,341,632 | 90.8 and 92.1 | 91.4 |
 | D32: plain | 32 × 1 | 32 | 25,271,296 | 95.8 and 96.5 | 96.2 |
 | K8: looped | 8 × 8 | 64 | 6,341,632 | 180.9 and 181.1 | 181.0 |
+
+K1's second run is missing from the log. An extra K1 run before the first round gave 23.9 ms.
 
 A looped model takes about as long as a plain model of the same depth (a few percent less).
 Looping saves parameters, not time.

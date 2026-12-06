@@ -8,8 +8,9 @@ What this study taught about training small models, in the order it hurt most.
 
 2. **Every claim needs a control that differs in one thing only.** Grow a model, and also
    restart the old one's optimizer; add experts, and also train the dense model the same way.
-   Two early readings did not survive their controls: "experts help" (the dense control
-   matched them) and "32 layers add nothing" (true at 11,000 steps, false at 24,000).
+   Two early readings did not survive a closer look: "experts help" (the dense control
+   matched them) and "32 layers add nothing" (it rested on L\* alone, which was equal at
+   11,000 steps; the length-16 scores already showed a steady lead).
 
 3. **One run of a recipe is not enough.** The same MoE recipe with 9 random seeds ended
    anywhere from never learning to solving chains of 12.

@@ -29,6 +29,19 @@ def test_refuses_a_changed_test_split(tmp_path):
     assert sorted(path.name for path in tmp_path.iterdir()) == ["dataset_ladder_v2"]
 
 
+def test_refuses_a_folder_with_only_one_shipped_file(tmp_path):
+    # Review round 1: with test.jsonl missing, the builder used to say both files matched.
+    target = tmp_path / "dataset_ladder_v2"
+    target.mkdir()
+    shutil.copy(SHIPPED / "meta.json", target / "meta.json")
+
+    done = build(target)
+
+    assert done.returncode != 0
+    assert "without the other shipped file" in done.stdout + done.stderr
+    assert sorted(path.name for path in target.iterdir()) == ["meta.json"]
+
+
 def test_adds_the_training_split_when_the_test_split_matches(tmp_path):
     target = tmp_path / "dataset_ladder_v2"
     target.mkdir()

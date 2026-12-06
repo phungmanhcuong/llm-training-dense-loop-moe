@@ -8,12 +8,16 @@ Every number in the docs comes from here, so the docs cannot drift away from the
 """
 import argparse
 import json
+import math
 import re
 import statistics
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from metrics import contiguous_Lstar  # noqa: E402
+
 RESULTS = ROOT / "results"
 DOCS = ROOT / "docs"
 ASSETS = DOCS / "assets"
@@ -39,12 +43,22 @@ EVAL = re.compile(r"^ +(\d+) loss ([\d.]+).*?\| ((?:L\d+ [\d.]+ ?)+)\| L\*=(\d+)
 # ---------------------------------------------------------------- loading
 
 
+def checked_lstar(row, where):
+    """The logs were written by an older trainer that took L* as the longest length at 95% or better, even when a
+    shorter length failed. These docs define L* as a prefix. Refuse any row where the two would differ."""
+    acc = {int(k): float(v) for k, v in row["acc"].items()}
+    expected = contiguous_Lstar(acc, levels=[int(r) for r in RUNGS])
+    if row["L_star"] != expected:
+        raise ValueError(f"{where} step {row['step']}: logged L* {row['L_star']}, but the accuracies give {expected}")
+    return row
+
+
 def load_history(name):
     """An eval history from results/histories: {step: row}."""
     rows = {}
     for line in (RESULTS / "histories" / name).read_text().splitlines():
         row = json.loads(line)
-        rows[row["step"]] = row
+        rows[row["step"]] = checked_lstar(row, name)
     return rows
 
 
@@ -55,19 +69,21 @@ def load_log(path):
         match = EVAL.match(line)
         if match:
             pairs = re.findall(r"L(\d+) ([\d.]+)", match.group(3))
-            rows[int(match.group(1))] = {"step": int(match.group(1)), "loss": float(match.group(2)),
-                                         "acc": {k: float(v) for k, v in pairs},
-                                         "L_star": int(match.group(4))}
+            rows[int(match.group(1))] = checked_lstar({"step": int(match.group(1)), "loss": float(match.group(2)),
+                                                       "acc": {k: float(v) for k, v in pairs},
+                                                       "L_star": int(match.group(4))}, Path(path).name)
     return rows
 
 
 def load_speed():
-    runs = {}
+    """ms per step from the two timed rounds (rep1, then rep2 in the opposite order), and any extra runs."""
+    runs, extra = {}, {}
     for line in (RESULTS / "speed_l4.txt").read_text().splitlines():
         parts = line.split()
         if len(parts) == 5 and parts[0] == "RESULT":
-            runs.setdefault(parts[1], []).append(float(parts[3]))
-    return runs
+            target = runs if parts[2] in ("rep1", "rep2") else extra
+            target.setdefault(parts[1], []).append(float(parts[3]))
+    return runs, extra
 
 
 def load_seeds():
@@ -75,10 +91,12 @@ def load_seeds():
     for path in sorted((RESULTS / "moe_16expert_seeds").glob("seed_*.log")):
         rows = load_log(path)
         last = rows[max(rows)] if rows else None
-        warnings = sorted(set(re.findall(r"🔴 ([A-Z-]+)", path.read_text())))
+        text = path.read_text()
+        warnings = sorted(set(re.findall(r"🔴 ([A-Z-]+)", text)))
+        resumed = [int(s.replace(",", "")) for s in re.findall(r"resumed from \S+ at step ([\d,]+)", text)]
         seeds.append({"seed": path.stem.removeprefix("seed_"), "last_step": last["step"] if last else None,
                       "L_star": last["L_star"] if last else None, "loss": last["loss"] if last else None,
-                      "warnings": warnings})
+                      "acc": last["acc"] if last else None, "warnings": warnings, "resumed": resumed})
     ran = [s for s in seeds if s["last_step"] and s["last_step"] >= 40000]
     ran.sort(key=lambda s: (-s["L_star"], s["seed"]))
     stopped = [s for s in seeds if s not in ran]
@@ -118,6 +136,18 @@ def anchor(heading):
 def picture(name, alt):
     return (f'<picture>\n  <source media="(prefers-color-scheme: dark)" srcset="assets/{name}-dark.svg">\n'
             f'  <img alt="{alt}" src="assets/{name}-light.svg" width="760">\n</picture>')
+
+
+def steady_lead(bigger, control, rung):
+    """The first shared test step from which `bigger` leads at every later shared test, and how often it led before."""
+    steps = sorted(set(bigger) & set(control))
+    ahead = [bigger[s]["acc"][rung] > control[s]["acc"][rung] for s in steps]
+    first = len(steps)
+    while first > 0 and ahead[first - 1]:
+        first -= 1
+    if first == len(steps):
+        raise ValueError("the bigger model does not lead at the last shared test")
+    return steps[first], sum(ahead[:first]), first
 
 
 def matched(bigger, control, steps, labels):
@@ -259,23 +289,41 @@ def build(params=None):
     low16 = load_log(RESULTS / "logs/dense-16layer-low-lr.log")
     moe16 = load_log(RESULTS / "logs/moe-16layer-8expert-low-lr.log")
     rescored = json.loads((RESULTS / "rescored_models.json").read_text())
-    speed = load_speed()
+    speed, speed_extra = load_speed()
     ran, stopped = load_seeds()
     if params is None:
         params = {(layers, loops): non_embedding_parameters(layers, loops) for _, layers, loops, _ in SPEED_ARMS}
 
     moe_step = max(set(low16) & set(moe16))  # the last step both runs reached
     best_dense = max(r["L_star"] for r in low16.values() if r["step"] <= moe_step)
-    best_moe = max(r["L_star"] for r in moe16.values())
+    best_moe = max(r["L_star"] for r in moe16.values() if r["step"] <= moe_step)
     learned = [s for s in ran if s["L_star"] > 0]
     top_seed = max(s["L_star"] for s in ran)
+    best_seed = next(s for s in ran if s["L_star"] == top_seed)
+    failed = [s for s in ran if s["L_star"] == 0]
+    late_acc = [s["acc"][r] for s in failed for r in RUNGS if int(r) >= 3]
+    resumes = [step for s in ran for step in s["resumed"]]
+    if len(resumes) != len(ran):
+        raise ValueError("expected exactly one resume in each full seed run")
 
-    speed_rows = []
+    speed_rows, speed_notes = [], []
     for name, layers, loops, family in SPEED_ARMS:
         times = speed[name]
+        shown = " and ".join(f"{t:.1f}" for t in times)
+        if len(times) == 1:
+            shown += " (second run missing)"
+            speed_notes.append(f"{name}'s second run is missing from the log. An extra {name} run before the "
+                               f"first round gave {speed_extra[name][0]:.1f} ms.")
         speed_rows.append([f"{name}: {'looped' if family == 'loop' else 'plain'}", f"{layers} × {loops}",
-                           layers * loops, f"{params[(layers, loops)]:,}",
-                           " and ".join(f"{t:.1f}" for t in times), f"{statistics.mean(times):.1f}"])
+                           layers * loops, f"{params[(layers, loops)]:,}", shown, f"{statistics.mean(times):.1f}"])
+
+    # Section 3: the lower learning rate peaked early, then settled lower.
+    low_last = low16[max(low16)]
+    low_shared = max(set(low16) & set(reset16))
+    # Section 2: the 32-layer run went on alone after its control stopped.
+    late32 = grown32[max(grown32)]
+    # Section 1: a plain 8-layer model trained another way did better than K1.
+    run8 = next(r for r in rescored if r["model"] == "dense-8layer-run8")
 
     how = {"dense-8layer-run8": "from scratch, learned positions", "dense-8layer-run9": "from scratch",
            "dense-8layer-K1-run10b": "from scratch (K1)", "dense-16layer-run10c": "grown from 8 layers",
@@ -302,6 +350,7 @@ def build(params=None):
 
     d50, c50 = grown16[50000], reset8[50000]
     d24, c24 = grown32[24000], reset16[24000]
+    lead_from, early_ahead, early_tests = steady_lead(grown32, reset16, "16")
     lr3, full3 = low16[3000], reset16[3000]
     dense_end, moe_end = low16[moe_step], moe16[moe_step]
 
@@ -337,19 +386,26 @@ parameters of 8. Both models below have **{k1['non_embedding_parameters']:,}** p
 | Training steps | {k1['steps']:,} | {k2['steps']:,} |
 
 - The looped model is better at every length from 3 up, after about a quarter of the steps.
-- These are the **best** scores seen during each run (one test every 1,000 steps), so they
-  read a little high. K1's were recomputed here from its full history and match the run
+- These are the **best** scores seen at each length during each run (one test every 1,000
+  steps). The best at one length can come from a different step than the best at another, so
+  they read a little high. K1's were recomputed here from its full history and match the run
   report exactly. K2's full history and model were kept in a cloud storage bucket that no
   longer exists, so its numbers come from the run report alone.
 - Not perfectly matched: K1 used `torch.compile` and K2 did not, and the looped model's
-  output layers start at a smaller scale.
+  output layers start at a smaller scale. Each side is one run.
+- Both used a learning rate of 3.8e-4. A plain 8-layer model trained differently did better
+  than K1: `dense-8layer-run8` ({run8['learning_rate']:g} learning rate, learned positions) reached
+  L\\* {run8['L_star']} (section 7). So 3 is not the limit for 8 plain layers.
 
 ## {H2}
 
-The deeper models were *grown*: the trained smaller model was copied into the first layers
-and the new layers started as copies that change nothing, so the grown model began with
-exactly the smaller model's answers. Each control kept the smaller model and only restarted
-its optimizer, which the growing step also does.
+The deeper models were *grown*: the trained layers were copied into every second layer of a
+model twice as deep, and the new layers in between started with their output weights at zero,
+so they changed nothing. The grown model began with exactly the smaller model's answers
+(checked in full precision: a difference of 0). Each control kept the smaller model and only
+restarted its optimizer, which the growing step also does. The first test ("step 0") was taken
+after the first training update, so the two sides already differ there by a few tenths of a
+percentage point.
 
 **8 → 16 layers** (cells show 16 layers vs 8 layers):
 
@@ -361,8 +417,12 @@ its optimizer, which the growing step also does.
 
 - Going from 8 to 16 layers helped clearly: by step 50,000, L\\* {d50['L_star']} vs {c50['L_star']}, and
   at length 8 {pct(d50['acc']['8'])} vs {pct(c50['acc']['8'])}.
-- Going from 16 to 32 layers did nothing for the first 11,000 steps, then pulled ahead: at
-  step 24,000, length 16 is {pct(d24['acc']['16'])} vs {pct(c24['acc']['16'])}.
+- Going from 16 to 32 layers helped less, and only after a while. Before step {lead_from:,} the
+  two traded places from test to test (32 layers ahead at length 16 in {early_ahead} of {early_tests}
+  tests); from step {lead_from:,} on, 32 layers were ahead at length 16 in every test, and at
+  step 24,000 length 16 is {pct(d24['acc']['16'])} vs {pct(c24['acc']['16'])}.
+- The control stopped at step 24,000. The 32-layer run went on alone at the same rate and
+  slipped back later: at step {late32['step']:,} it was at L\\* {late32['L_star']}, with length 16 at {pct(late32['acc']['16'])}.
 
 ## {H3}
 
@@ -372,9 +432,15 @@ rate vs the full rate of 3.8e-4):
 {matched(low16, reset16, [3000, 24000], "20% vs full")}
 
 At a fifth of the learning rate, the model reached L\\* = {lr3['L_star']} within 3,000 steps; at the full
-rate it stayed at {full3['L_star']}. This was the biggest single gain in the project. A run that has
-stopped improving should get a lower learning rate before anyone concludes that the model is
-too small.
+rate it stayed at {full3['L_star']}. It did not hold that peak: at step {max(low16):,} it was at L\\* {low_last['L_star']},
+and length 16 had dropped from {pct(lr3['acc']['16'])} to {pct(low_last['acc']['16'])}. At step {low_shared:,}, the last test
+both runs reached, it was still ahead: L\\* {low16[low_shared]['L_star']} vs {reset16[low_shared]['L_star']}.
+
+This gain was as large as the ones from looping or from more layers, and it cost nothing: the
+model stayed the same. All runs here kept the learning rate constant after the warm-up, with
+no decay. Lowering it partway does by hand what the decay in most training recipes does. A run
+that has stopped improving should get a lower learning rate before anyone concludes that the
+model is too small.
 
 ## {H4}
 
@@ -400,25 +466,32 @@ learning rates, so that gap is no evidence for experts.
 ## {H5}
 
 A bigger MoE (32 layers, 16 experts, 151 million parameters) was trained 9 times with the same
-settings and different random seeds.
+settings and different random seeds. Each run that went the distance was stopped once and
+continued from its last save, between steps {min(resumes):,} and {max(resumes):,}. Its log starts
+there, so the first steps are not shown.
 
 {picture("moe-seeds", "Bar chart: longest chain solved by each of the 9 seeds")}
 
 {table(["Seed", "Last step", "L* at the end", "Loss at the end", "Warnings printed"], seed_rows)}
 
 - {len(learned)} of the {len(ran)} runs that went the distance learned the task; the best reached L\\* = {top_seed}.
-- {len(ran) - len(learned)} runs never learned: their loss stayed near the level of guessing.
-- The trainer printed router warnings in almost every run. A later review of the trainer found
-  that this version of the check also fires on normal behaviour (with 2 of 16 experts per
-  token, some experts are always idle), so the warnings are listed but not used as evidence.
+- {len(failed)} runs never learned the task. Their loss did fall below the guessing level
+  ({" and ".join(f"{s['loss']:.1f}" for s in failed)}, against {math.log(120):.2f}), but at the end they still got only
+  {pct(min(late_acc))} to {pct(max(late_acc))} of the chains of length 3 or more right (guessing gets 0.8%).
+- The trainer printed router warnings in almost every run. They also fire on healthy runs: the
+  best seed, {best_seed['seed']}, printed {" and ".join(best_seed['warnings'])} and still reached
+  L\\* = {best_seed['L_star']}. So the warnings are listed but not used as evidence.
 
 One run of a recipe is not enough to judge it.
 
 ## {H6}
 
-Milliseconds per training step on one NVIDIA L4 (batch 512), measured twice in opposite orders.
+Milliseconds per training step on one NVIDIA L4 (batch 512). Each setup was timed twice: once
+in a first round, then again in a second round run in the opposite order.
 
 {table(["Setup", "Layers × loops", "Depth", "Parameters (no embedding)", "ms per step", "Mean"], speed_rows)}
+
+{" ".join(speed_notes)}
 
 A looped model takes about as long as a plain model of the same depth (a few percent less).
 Looping saves parameters, not time.
@@ -437,11 +510,11 @@ Download the release models from the [latest release](../../../releases/latest).
 
     readme_block = f"""| Question | Answer | Details |
 |---|---|---|
-| Does running the same 8 layers twice help? | **Yes.** Same {k1['non_embedding_parameters'] / 1e6:.1f}M parameters: L\\* {k1['L_star']} plain, {k2['L_star']} looped | [results 1](docs/results.md{anchor(H1)}) |
-| Do more layers help? | **Yes, up to a point.** Grown from 8 to 16 layers: L\\* {d50['L_star']} vs {c50['L_star']} after 50,000 steps. From 16 to 32: no gain for 11,000 steps, then ahead | [results 2](docs/results.md{anchor(H2)}) |
-| Does a lower learning rate help? | **Most of all.** 16 layers at 20% of the rate: L\\* {lr3['L_star']} in 3,000 steps, against {full3['L_star']} at the full rate | [results 3](docs/results.md{anchor(H3)}) |
-| Do experts (MoE) help? | **Not here.** Trained the same way, dense and MoE both peak at L\\* {best_dense} and end level | [results 4](docs/results.md{anchor(H4)}) |
-| Is one training run enough? | **No.** One MoE recipe, 9 seeds: L\\* from 0 to {top_seed}; {len(ran) - len(learned)} runs never learned | [results 5](docs/results.md{anchor(H5)}) |
+| Does running the same 8 layers twice help? | **Yes, in one test.** Same {k1['non_embedding_parameters'] / 1e6:.1f}M parameters and learning rate: best L\\* {k1['L_star']} plain, {k2['L_star']} looped | [results 1](docs/results.md{anchor(H1)}) |
+| Do more layers help? | **Yes, up to a point.** Grown from 8 to 16 layers: L\\* {d50['L_star']} vs {c50['L_star']} after 50,000 steps. From 16 to 32: a smaller gain, steady only from step {lead_from:,} | [results 2](docs/results.md{anchor(H2)}) |
+| Does a lower learning rate help? | **Yes, a lot, and it costs nothing.** 16 layers at 20% of the rate: L\\* {lr3['L_star']} within 3,000 steps ({low_last['L_star']} later), against {full3['L_star']} at the full rate | [results 3](docs/results.md{anchor(H3)}) |
+| Do experts (MoE) help? | **No gain seen** (one run each). Trained the same way, dense and MoE both peak at L\\* {best_dense} and end level | [results 4](docs/results.md{anchor(H4)}) |
+| Is one training run enough? | **No.** One MoE recipe, 9 seeds: L\\* from 0 to {top_seed}. Of the {len(ran)} full runs, {len(learned)} learned and {len(failed)} never did; {len(stopped)} log stops early | [results 5](docs/results.md{anchor(H5)}) |
 | Does looping save time? | **No.** It saves parameters, not compute | [results 6](docs/results.md{anchor(H6)}) |"""
 
     data = {"k1": k1, "k2": k2, "dense_low": low16, "moe_low": moe16, "moe_step": moe_step,

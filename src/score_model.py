@@ -24,9 +24,16 @@ import torch
 import trainer_core as tc
 from metrics import contiguous_Lstar
 
-# Settings that decide the model's shape. Everything else only affects training.
+# Settings that change what the model computes. Everything else only affects training.
+# loop_norm and damp leave every weight name unchanged, so a model rebuilt without them would
+# load cleanly and still compute something else.
 SHAPE = ("layers", "loops", "d", "dff", "heads", "pos")
-SHAPE_MOE = ("experts", "topk", "moe_every")
+SHAPE_LOOP = ("loop_norm", "damp")
+SHAPE_MOE = ("experts", "topk", "moe_every", "moe_offset")
+
+
+def shape_settings(family):
+    return SHAPE + (SHAPE_MOE if family == "moe" else SHAPE_LOOP)
 
 
 def load(path):
@@ -48,11 +55,14 @@ def load(path):
 def build(config, vocab, seq):
     family = config["family"]
     argv = ["--fresh"]
-    names = SHAPE + (SHAPE_MOE if family == "moe" else ())
-    for name in names:
+    for name in shape_settings(family):
         if name == "loops" and family == "moe":
             continue
-        if name in config:
+        if name not in config:
+            continue
+        if isinstance(config[name], bool):  # an on/off switch such as --damp
+            argv += [f"--{name}"] if config[name] else []
+        else:
             argv += [f"--{name}", str(config[name])]
     args = tc.parser(family).parse_args(argv)
     tc.normalize_args(args, family)
@@ -64,8 +74,7 @@ def score(model_path, data_dir):
     meta, data, _, manifest = tc.load_data(Path(data_dir))
     model, args = build(config, meta["vocab"], meta["max_L"] + 2)
     model.load_state_dict(state, strict=True)
-    experts = int(config.get("experts", 1))
-    topk = int(config.get("topk", 2))
+    experts, topk = args.experts, args.topk  # the settings the model was rebuilt with
     with torch.no_grad():
         accuracy, _, router = tc.evaluate(model, data["test"], manifest, contextlib.nullcontext,
                                           "cpu", experts=experts, topk=topk)
@@ -85,7 +94,8 @@ def score(model_path, data_dir):
         "family": config["family"],
         "kind": kind,
         "step": config.get("step"),
-        "parameters": sum(value.numel() for value in model.state_dict().values()),
+        # Weights only: the fixed RoPE tables are saved with the model but are not parameters.
+        "parameters": sum(value.numel() for value in model.parameters()),
         "accuracy": {str(level): round(value, 4) for level, value in accuracy.items()},
         "L_star": contiguous_Lstar(accuracy, levels=tc.LADDER),
         "experts": experts,

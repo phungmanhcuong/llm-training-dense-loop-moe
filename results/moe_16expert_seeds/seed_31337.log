@@ -1,11 +1,3 @@
-AdamW groups: 610 decayed (wd=1.0) | 690 NOT decayed (1-D params and every router)
-train 400,000 | test 9,000 | vocab 122 | seq 18
-arm: layers=32 loops=1 depth=32 init_depth=32 pos=rope non-emb params 151,473,152
-cfg: {"amp": true, "aux_alpha": 0.1, "batch": 512, "bench": 0, "bench_skip": 0, "bucket": true, "ckpt_dir": "", "ckpt_every": 10000, "clip": 5.0, "compile": true, "compile_mode": "reduce-overhead", "cot": false, "d": 256, "damp": false, "damp_compensate": false, "data": "dataset_ladder_v2", "dev": "cuda", "dff": 1024, "dispatch": "static", "every": 1000, "experts": 16, "family": "moe", "fresh": true, "fused": true, "heads": 4, "init_depth": 0, "interrupt_after": 0, "layers": 32, "legacy_resume": false, "limit": 0, "loop_norm": "inside", "loops": 1, "lr": 7.6e-05, "moe_every": 2, "moe_offset": 0, "out": "runs/D_s31337000.json", "pos": "rope", "resume": "", "s3_secs": 1200, "s3_uri": "", "seed": 31337000, "steps": 50000, "stop_requested": false, "tf32": false, "topk": 2, "warmup": 500, "wd": 1.0, "z_beta": 0.001}
-MoE: dispatch=static conservative aux enclosure=(0.0, 8.0); sink construction reference=0.533333
-    1000 loss 4.8894 ce 4.7842 tr 0.004 | L2 0.011 L3 0.008 L4 0.007 L5 0.009 L6 0.004 L8 0.007 L10 0.009 L12 0.012 L16 0.011 | L*=0
-    2000 loss 4.8880 ce 4.7844 tr 0.010 | L2 0.006 L3 0.007 L4 0.010 L5 0.006 L6 0.007 L8 0.010 L10 0.005 L12 0.005 L16 0.007 | L*=0
-    3000 loss 4.8856 ce 4.7833 tr 0.010 | L2 0.001 L3 0.006 L4 0.018 L5 0.012 L6 0.011 L8 0.010 L10 0.007 L12 0.014 L16 0.013 | L*=0
 train 400,000 | test 9,000 | vocab 122 | seq 18
 arm: layers=32 loops=1 depth=32 pos=rope non-emb params 151,473,152
 MoE: E=16 k=2 moe_every=2 -> 16/32 MoE blocks | aux_alpha=0.1 z_beta=0.001 | aux range [0.5333, 8]  (1.0 = uniform, NOT the floor)

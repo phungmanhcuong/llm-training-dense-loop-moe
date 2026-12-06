@@ -130,13 +130,19 @@ def rebuild(directory):
     staging = directory.parent / f".{directory.name}.rebuild-{os.getpid()}"
     try:
         generate(staging)
-        for name in ("test.jsonl", "meta.json"):
-            shipped = directory / name
-            if shipped.exists() and shipped.read_bytes() != (staging / name).read_bytes():
-                raise SystemExit(f"{shipped} differs from a fresh build; nothing was changed")
+        shipped = [name for name in ("test.jsonl", "meta.json") if (directory / name).exists()]
+        if len(shipped) == 1:
+            raise SystemExit(f"{directory} holds {shipped[0]} without the other shipped file; "
+                             "nothing was changed")
+        for name in shipped:
+            if (directory / name).read_bytes() != (staging / name).read_bytes():
+                raise SystemExit(f"{directory / name} differs from a fresh build; nothing was changed")
         for name in ("train.jsonl", "test.jsonl", "meta.json"):
             os.replace(staging / name, directory / name)
-        print(f"{directory}: rebuilt; test.jsonl and meta.json match the shipped files")
+        if shipped:
+            print(f"{directory}: added train.jsonl; test.jsonl and meta.json match the shipped files")
+        else:
+            print(f"{directory}: built train.jsonl, test.jsonl and meta.json")
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 

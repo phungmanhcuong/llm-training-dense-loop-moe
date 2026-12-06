@@ -25,7 +25,6 @@
 | `moe_16expert_seeds/seed_12345.log` | `D_s12345.20260912T010356Z.log` | `a3386644b1f030e0` | MoE, 32 layers, 16 experts: kept score, router and warning lines |
 | `moe_16expert_seeds/seed_65537.log` | `D_s65537.log` | `b5b618a810a7091a` | MoE, 32 layers, 16 experts: kept score, router and warning lines |
 | `moe_16expert_seeds/seed_65537.log` | `D_s65537.20260912T010354Z.log` | `553cf9314c75c9a1` | MoE, 32 layers, 16 experts: kept score, router and warning lines |
-| `moe_16expert_seeds/seed_31337.log` | `D_s31337000.20260912T040728Z.log` | `61a76833ac99f47c` | MoE, 32 layers, 16 experts: kept score, router and warning lines |
 | `moe_16expert_seeds/seed_31337.log` | `D_s31337.log` | `654199ba947da179` | MoE, 32 layers, 16 experts: kept score, router and warning lines |
 | `moe_16expert_seeds/seed_31337.log` | `D_s31337.20260912T010350Z.log` | `9af6318ce9d03f4c` | MoE, 32 layers, 16 experts: kept score, router and warning lines |
 | `moe_16expert_seeds/seed_1337.log` | `D_s1337.log` | `5969c2553097621e` | MoE, 32 layers, 16 experts: kept score, router and warning lines |

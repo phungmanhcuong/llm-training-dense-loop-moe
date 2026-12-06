@@ -48,13 +48,36 @@ class LiveControlTests(unittest.TestCase):
         self.assertNotEqual(first.request_id, second.request_id)
         self.assertEqual(self.args.steps, 250000)
 
-    def test_replay_after_save_before_retire(self):
+    def test_applied_claim_is_retired_not_replayed(self):
+        # Saved but not retired (the run stopped in between): the next poll retires it
+        # and does not apply it a second time.
         write_control(self.path, {"stop": True})
         first = self.poll()
         second = self.poll()
-        self.assertEqual(first, second)
+        self.assertIsNone(second)
         self.assertEqual(len(self.hist), 1)
         self.assertTrue(self.args.stop_requested)
+        self.assertFalse(Path(first.pending_path).exists())
+        self.assertEqual(len(list(self.path.parent.glob("*.applied_1000.*"))), 1)
+
+    def test_new_request_is_read_after_an_unretired_claim(self):
+        # Review round 1: a claim left over from before a restart used to hide the mailbox
+        # for one poll, so a request published since then could be skipped.
+        write_control(self.path, {"lr": 4.5e-5})
+        self.poll()
+        write_control(self.path, {"max_steps": 250000})
+        receipt = self.poll()
+        self.assertIsNotNone(receipt)
+        self.assertEqual(self.args.steps, 250000)
+        self.assertEqual(len(self.hist), 2)
+
+    def test_folder_name_with_pending_in_it(self):
+        folder = Path(self.directory.name) / "job.pending.1"
+        folder.mkdir()
+        self.path = folder / "control.json"
+        self.path.write_text("{not json", encoding="utf-8")
+        self.assertIsNone(self.poll())
+        self.assertEqual(len(list(folder.glob("control.json.rejected.*"))), 1)
 
     def test_rejected_commands_preserved(self):
         # 🔴 Validate the whole command before applying any part; a bad stop field

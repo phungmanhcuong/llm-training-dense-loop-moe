@@ -225,7 +225,9 @@ def normalize_args(args, family):
         "aux_alpha": 0.0, "z_beta": 0.0, "dispatch": "static",
         "loop_norm": "inside", "init_depth": 0, "damp": False,
         "damp_compensate": False, "cot": False,
-        "act_ckpt": False, "compile_scope": "model", "decay_norms": True,
+        "act_ckpt": False, "compile_scope": "model",
+        # The MoE optimizer never decays 1-D weights or routers, so record that, not the opposite.
+        "decay_norms": family == "loop",
     }
     for name, value in defaults.items():
         if not hasattr(args, name):

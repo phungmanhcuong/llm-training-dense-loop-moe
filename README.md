@@ -25,11 +25,11 @@ Three model families share one trainer:
 <!-- results:start -->
 | Question | Answer | Details |
 |---|---|---|
-| Does running the same 8 layers twice help? | **Yes.** Same 6.3M parameters: L\* 3 plain, 6 looped | [results 1](docs/results.md#1-running-the-same-layers-twice) |
-| Do more layers help? | **Yes, up to a point.** Grown from 8 to 16 layers: L\* 5 vs 2 after 50,000 steps. From 16 to 32: no gain for 11,000 steps, then ahead | [results 2](docs/results.md#2-more-layers) |
-| Does a lower learning rate help? | **Most of all.** 16 layers at 20% of the rate: L\* 8 in 3,000 steps, against 5 at the full rate | [results 3](docs/results.md#3-a-lower-learning-rate) |
-| Do experts (MoE) help? | **Not here.** Trained the same way, dense and MoE both peak at L\* 8 and end level | [results 4](docs/results.md#4-dense-vs-mixture-of-experts) |
-| Is one training run enough? | **No.** One MoE recipe, 9 seeds: L\* from 0 to 12; 2 runs never learned | [results 5](docs/results.md#5-one-moe-recipe-nine-seeds) |
+| Does running the same 8 layers twice help? | **Yes, in one test.** Same 6.3M parameters and learning rate: best L\* 3 plain, 6 looped | [results 1](docs/results.md#1-running-the-same-layers-twice) |
+| Do more layers help? | **Yes, up to a point.** Grown from 8 to 16 layers: L\* 5 vs 2 after 50,000 steps. From 16 to 32: a smaller gain, steady only from step 9,000 | [results 2](docs/results.md#2-more-layers) |
+| Does a lower learning rate help? | **Yes, a lot, and it costs nothing.** 16 layers at 20% of the rate: L\* 8 within 3,000 steps (6 later), against 5 at the full rate | [results 3](docs/results.md#3-a-lower-learning-rate) |
+| Do experts (MoE) help? | **No gain seen** (one run each). Trained the same way, dense and MoE both peak at L\* 8 and end level | [results 4](docs/results.md#4-dense-vs-mixture-of-experts) |
+| Is one training run enough? | **No.** One MoE recipe, 9 seeds: L\* from 0 to 12. Of the 8 full runs, 6 learned and 2 never did; 1 log stops early | [results 5](docs/results.md#5-one-moe-recipe-nine-seeds) |
 | Does looping save time? | **No.** It saves parameters, not compute | [results 6](docs/results.md#6-training-speed-on-one-gpu) |
 <!-- results:end -->
 
@@ -44,7 +44,7 @@ Three model families share one trainer:
 </picture>
 
 Every table, the controls behind each answer, and the limits: **[docs/results.md](docs/results.md)**.
-Every number there is rebuilt from the logs in [`results/`](results/) by one script.
+Every number there is rebuilt by one script from the logs and run reports in [`results/`](results/).
 
 ## Quick start
 
@@ -73,8 +73,8 @@ Two models are attached to the [latest release](https://github.com/phungmanhcuon
 
 | Model | Parameters | L\* | Accuracy at chain length 16 |
 |---|---|---|---|
-| `moe-32layer-8expert` | 84,200,064 | 8 | 63.4% |
-| `dense-32layer` | 25,303,680 | 6 | 51.6% |
+| `moe-32layer-8expert` | 84,198,912 | 8 | 63.4% |
+| `dense-32layer` | 25,302,528 | 6 | 51.6% |
 
 ```bash
 pip install safetensors
@@ -83,7 +83,8 @@ python3 src/score_model.py moe-32layer-8expert         # prints the accuracy for
 ```
 
 Both were grown from smaller trained models, not trained from scratch; `config.json` in each
-folder says how. *L\** is the longest chain length solved at 95% or better, together with
+folder says how. The `scores.json` files in release v0.1.0 count 1,152 more
+"parameters": the fixed rotary-position tables, which are not trained weights. *L\** is the longest chain length solved at 95% or better, together with
 every shorter tested length.
 
 ## What is in this repo

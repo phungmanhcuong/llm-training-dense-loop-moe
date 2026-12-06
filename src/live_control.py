@@ -74,24 +74,30 @@ def apply_control(path, step, opt, sched, args, hist, log=print):
     #    A crash after claiming is recoverable: pending files are polled before new mail.
     #    This protocol assumes ONE trainer per checkpoint directory and atomic publishers.
     path = Path(path)
-    pending = sorted(path.parent.glob(path.name + ".pending.*"))
-    if pending:
-        claimed = pending[0]
-    else:
-        claimed = Path(str(path) + ".pending." + uuid.uuid4().hex)
-        try:
-            durable_rename(path, claimed)
-        except FileNotFoundError:
-            return None
+    while True:
+        pending = sorted(path.parent.glob(path.name + ".pending.*"))
+        if pending:
+            claimed = pending[0]
+        else:
+            claimed = path.with_name(path.name + ".pending." + uuid.uuid4().hex)
+            try:
+                durable_rename(path, claimed)
+            except FileNotFoundError:
+                return None
 
-    # 🟢 The claim ID, rather than payload equality, identifies a delivery. Identical
-    #    commands published twice are two requests; replaying one claim is not.
-    claim_id = claimed.name.rsplit(".pending.", 1)[1]
-    previous = next(
-        (row for row in hist if row.get("control_request_id") == claim_id), None
-    )
-    if previous is not None:
-        return ControlReceipt(claim_id, str(claimed), previous["control_stop"])
+        # 🟢 The claim ID, rather than payload equality, identifies a delivery. Identical
+        #    commands published twice are two requests; replaying one claim is not.
+        claim_id = claimed.name.rsplit(".pending.", 1)[1]
+        previous = next(
+            (row for row in hist if row.get("control_request_id") == claim_id), None
+        )
+        if previous is None:
+            break
+        # A claim already in the history was applied and saved, but the run stopped before
+        # retiring it. Retire it under the step it was applied at, then read the mailbox
+        # again, so a request published in the meantime is not skipped.
+        consume_control(ControlReceipt(claim_id, str(claimed), previous["control_stop"]),
+                        previous["step"])
 
     try:
         envelope = read_control(claimed)
@@ -100,7 +106,8 @@ def apply_control(path, step, opt, sched, args, hist, log=print):
     except (OSError, ValueError, TypeError) as error:
         # 🔴 Rejected requests are preserved as rejected, not falsely acknowledged as
         #    applied. A malformed mailbox no longer blocks later valid requests.
-        rejected = str(claimed).replace(".pending.", ".rejected.", 1)
+        # Rename the file only: a folder name that contains ".pending." must stay as it is.
+        rejected = claimed.with_name(claimed.name.replace(".pending.", ".rejected.", 1))
         durable_rename(claimed, rejected)
         log(f"  [control] REJECTED {rejected}: {error}", flush=True)
         return None
@@ -161,9 +168,9 @@ def consume_control(receipt, step):
     expected_suffix = ".pending." + receipt.request_id
     if not source.name.endswith(expected_suffix):
         raise ValueError("receipt/path mismatch")
-    destination = str(source).replace(
+    destination = source.with_name(source.name.replace(
         expected_suffix, f".applied_{step}.{receipt.request_id}"
-    )
+    ))
     try:
         durable_rename(source, destination)
     except FileNotFoundError:

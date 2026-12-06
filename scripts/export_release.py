@@ -36,12 +36,12 @@ def main():
 
     save_file({name: value.contiguous() for name, value in state.items()}, str(out / "model.safetensors"))
 
-    names = score_model.SHAPE + (score_model.SHAPE_MOE if config["family"] == "moe" else ())
     release = {"family": config["family"], "vocab": meta["vocab"], "seq": meta["max_L"] + 2}
-    for name in names:
+    for name in score_model.shape_settings(config["family"]):
         if name == "loops" and config["family"] == "moe":
             continue
-        release[name] = config[name]
+        if name in config:  # checkpoints from before a setting existed used its default
+            release[name] = config[name]
     release["step"] = config.get("step")
     release["training"] = {name: config[name] for name in TRAINING if name in config}
     release["dataset"] = "dataset_ladder_v2, built by src/make_dataset.py (random seed 20260905)"

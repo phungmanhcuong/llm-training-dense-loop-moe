@@ -133,8 +133,11 @@ def audit(directory):
         print(f"{split}: sha256={digest.hexdigest()} reverse_matches={reverse_matches}")
     for level in LEVELS:
         assert not sets["train"][level] & sets["test"][level], (level, "overlap")
-    # 🟡 This program is a proposed gate, not a claim that this review executed the
-    #    409,000-row audit. The supplied historical audit result remains external evidence.
+
+
+def test_built_dataset_passes_the_audit():
+    # Review round 1: the audit above used to run only by hand, never under pytest.
+    audit(Path(__file__).resolve().parents[1] / "data" / "dataset_ladder_v2")
 
 
 if __name__ == "__main__":
