@@ -68,12 +68,12 @@ def load_checkpoint_snapshot(path, expected_sha256=""):
     # BEFORE unpickling. Atomic replacement of the pathname cannot split these reads.
     # 🟡 This costs one serialized-checkpoint buffer in host memory. Files must be
     # immutable published artifacts, not concurrently modified in place.
-    # weights_only=False accepts trusted campaign artifacts, not arbitrary downloads.
+    # weights_only=True: tensors, containers and numbers only, so a replaced file cannot run code.
     raw = Path(path).read_bytes()
     digest = hashlib.sha256(raw).hexdigest()
     if expected_sha256 and digest != expected_sha256:
         raise ValueError("checkpoint does not match expected parent sha256")
-    value = torch.load(io.BytesIO(raw), map_location="cpu", weights_only=False)
+    value = torch.load(io.BytesIO(raw), map_location="cpu", weights_only=True)
     if not isinstance(value, dict):
         raise ValueError("checkpoint must be an object")
     return value, digest
