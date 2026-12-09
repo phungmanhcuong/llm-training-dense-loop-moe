@@ -1,24 +1,37 @@
 # Dense, looped and mixture-of-experts transformers on a chain-of-steps task
 
-<a href="https://github.com/phungmanhcuong/llm-training-dense-loop-moe/actions/workflows/tests.yml"><img src="https://github.com/phungmanhcuong/llm-training-dense-loop-moe/actions/workflows/tests.yml/badge.svg" alt="tests"></a>
-<img src="https://img.shields.io/badge/python-3.10%20%7C%203.12-3776AB?logo=python&logoColor=white" alt="Python 3.10 | 3.12">
-<img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0">
+<p>
+  <a href="https://github.com/phungmanhcuong/llm-training-dense-loop-moe/actions/workflows/tests.yml"><img src="https://github.com/phungmanhcuong/llm-training-dense-loop-moe/actions/workflows/tests.yml/badge.svg" alt="tests"></a>
+  <img src="https://img.shields.io/badge/python-3.10%20%7C%203.12%20%7C%203.13-3776AB?logo=python&logoColor=white" alt="Python 3.10 | 3.12 | 3.13">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache-2.0"></a>
+  <a href="https://github.com/astral-sh/ruff"><img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json" alt="Ruff"></a>
+</p>
+
+---
 
 Code, training logs, results and two trained models from one study:
 **how do you get a small transformer to follow a long chain of steps?**
 
-The task is a puzzle with exact answers. The model reads a chain of 2 to 16 shuffles
-(permutations of 5 items) and must name the shuffle you get by doing them all in order: one
-of 120 answers. Short chains are easy. Long chains need many steps done right in a row, which
-is what makes the task a clean test of depth.
+The model reads a chain of 2 to 16 shuffles of 5 items and must name the shuffle you get by
+doing them all in order: one of 120 answers. Long chains need many steps done right in a row,
+so the task is a clean test of depth. Three model families share one trainer.
 
-Three model families share one trainer:
+```bash
+pip install torch pytest
+python3 src/make_dataset.py data/dataset_ladder_v2     # builds train.jsonl; checks the shipped test split
+python3 examples/quickstart/quickstart.py              # the task and the three families, no training
+```
 
-| Family | What it is |
+## Highlights
+
+| | |
 |---|---|
-| **Dense** | an ordinary stack of transformer layers |
-| **Looped** | the same stack run several times, so it computes deeper with the same parameters |
-| **Mixture-of-experts (MoE)** | some feed-forward layers split into several *experts*; a router picks 2 for each token |
+| **Three families, one trainer** | Dense, looped (the same layers run several times) and mixture-of-experts (MoE) models |
+| **An exact task** | Every answer is right or wrong; a fixed seed builds the same dataset bytes every time |
+| **Fair tests** | Most comparisons change one thing only and start from the same weights |
+| **Numbers you can rebuild** | One script rebuilds the results page from the logs in `results/`; a test fails when they drift |
+| **Runs you can trust** | A resumed run refuses changed code, data or settings; every run records its hashes |
+| **Two trained models** | Released as safetensors with their settings and test scores |
 
 ## Results at a glance
 
@@ -44,28 +57,52 @@ Three model families share one trainer:
 </picture>
 
 Every table, the controls behind each answer, and the limits: **[docs/results.md](docs/results.md)**.
-Every number there is rebuilt by one script from the logs and run reports in [`results/`](results/).
 
-## Quick start
+## A 30-second example
 
-```bash
-pip install torch pytest                               # a CPU is enough for this section
-python3 src/make_dataset.py data/dataset_ladder_v2     # builds train.jsonl (19 MB); checks the shipped test split
-python3 -m pytest                                      # a few seconds
-```
-
-Train a tiny looped model on the CPU (about 15 seconds). This only checks that everything
-runs: a model this small and this short stays at the guessing level.
+No GPU, no download and no training. The example reads the first chain of the shipped test
+split, works out its answer, and builds one tiny model of each family:
 
 ```bash
-python3 src/train_loop.py --fresh --data data/dataset_ladder_v2 \
-    --layers 2 --loops 2 --d 64 --dff 128 --heads 2 --pos rope \
-    --steps 300 --batch 64 --every 100 --dev cpu --no-amp --no-compile --no-fused --no-bucket \
-    --ckpt_dir runs/tiny --out runs/tiny.json
+python3 examples/quickstart/quickstart.py
 ```
 
-Use `--loops 1` for a dense model, or `src/train_moe.py` with `--experts 4 --topk 2` for an
-MoE model. The full-size runs used one NVIDIA L4 GPU each; see [docs/method.md](docs/method.md).
+<!-- output: examples/quickstart/quickstart.py -->
+```text
+chain:  63 4 63 7 116 =
+  shuffle  63 is (2, 3, 1, 4, 0)
+  shuffle   4 is (0, 1, 4, 2, 3)
+  shuffle  63 is (2, 3, 1, 4, 0)
+  shuffle   7 is (0, 2, 1, 4, 3)
+  shuffle 116 is (4, 3, 1, 0, 2)
+answer: shuffle 104 (the test file says 104)
+
+dense: 2 layers              depth 2  weights 24,704
+looped: 2 layers run twice   depth 4  weights 24,704
+MoE: 2 layers, 4 experts     depth 2  weights 37,408
+```
+
+Looping doubles the depth and keeps the weights. Experts add weights but not depth. To train
+a tiny model on the CPU, see [getting started](docs/getting-started.md).
+
+## How it works
+
+```mermaid
+flowchart LR
+    G["src/make_dataset.py"] -->|"fixed seed"| D[("data/dataset_ladder_v2<br/>train, test, meta")]
+    D --> T["src/train_loop.py · src/train_moe.py<br/>(trainer_core.run)"]
+    T -->|"every --every steps"| C[("checkpoints ckpt_*.pt<br/>history --out")]
+    C -->|"--resume"| T
+    C --> S["src/score_model.py"]
+    C --> E["scripts/export_release.py"]
+    E --> R[("release folder<br/>safetensors, config, scores")]
+    R --> S
+    L[("results/<br/>logs and histories")] --> M["scripts/make_report.py"]
+    M --> P["docs/results.md<br/>README table, charts"]
+```
+
+The trainer tests the model on all 9,000 test rows every `--every` steps, writes a checkpoint
+and a JSON history, and can continue from the checkpoint. Details: [method](docs/method.md).
 
 ## Trained models
 
@@ -83,28 +120,20 @@ python3 src/score_model.py moe-32layer-8expert         # prints the accuracy for
 ```
 
 Both were grown from smaller trained models, not trained from scratch; `config.json` in each
-folder says how. The `scores.json` files in release v0.1.0 count 1,152 more
-"parameters": the fixed rotary-position tables, which are not trained weights. *L\** is the longest chain length solved at 95% or better, together with
-every shorter tested length.
+folder says how. The `scores.json` files in release v0.1.0 count 1,152 more "parameters": the
+fixed rotary-position tables, which are not trained weights. *L\** is the longest chain length
+solved at 95% or better, together with every shorter tested length.
 
-## What is in this repo
+## Documentation
 
-| Path | What it holds |
+| Guide | What is in it |
 |---|---|
-| `src/trainer_core.py` | the training loop, data loading, warm start and checkpoints, shared by all three families |
-| `src/model.py` | the transformer: attention block, rotary positions, looped forward pass |
-| `src/cli.py` | the trainer's command-line flags and the checks on their values |
-| `src/evaluation.py` | accuracy per chain length on the test split, and the router diagnostics |
-| `src/provenance.py` | file and settings hashes; the list of source files a run records |
-| `src/train_loop.py` | dense and looped models (`--loops 1` is dense) |
-| `src/train_moe.py`, `src/moe_block.py` | MoE models and the MoE layer: router, experts, balance losses |
-| `src/make_dataset.py` | builds the dataset; a fixed random seed gives the same bytes every time |
-| `src/score_model.py` | scores a saved checkpoint or a release model |
-| `data/dataset_ladder_v2/` | the test split and the dataset settings (`train.jsonl` is built locally) |
-| `results/` | the training logs and histories behind every number; `SOURCES.md` names each original file |
-| `scripts/` | `make_report.py` builds the results page and charts; `export_release.py` packs a model |
-| `docs/` | [results](docs/results.md), [method](docs/method.md), [lessons](docs/lessons.md) |
-| `tests/` | unit tests, run on every push |
+| [Getting started](docs/getting-started.md) | Install, build the data, train and score a tiny model, resume, change a running job |
+| [Reference](docs/reference.md) | Every command, option and environment variable; the files a run writes |
+| [Method](docs/method.md) | The task, the three families, growing models, the settings of the main runs |
+| [Results](docs/results.md) | Every table and chart, with the controls behind each answer |
+| [Lessons](docs/lessons.md) | What the study taught about training small models |
+| [Sources](results/SOURCES.md) | The original file behind each log and history |
 
 ## Limits
 
@@ -114,6 +143,12 @@ every shorter tested length.
 - Some evidence is lost. The looped K2 model and the largest MoE models were kept in a cloud
   storage bucket that no longer exists; their numbers come from the run reports and logs.
 
+## Contributing
+
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the setup, the
+tests and how the results page is rebuilt. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+Security: [SECURITY.md](SECURITY.md).
+
 ## License
 
-[Apache-2.0](LICENSE).
+[Apache-2.0](LICENSE). See [NOTICE](NOTICE).

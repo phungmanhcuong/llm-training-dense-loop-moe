@@ -25,7 +25,7 @@ the logarithm of the length [8].
   repeated 8 or 9 times.
 - Guessing scores 1 in 120 (0.8%); the loss of a guess is ln 120 = 4.79.
 - `src/make_dataset.py` builds the data with a fixed random seed (20260905), so every build
-  gives the same bytes. The repository ships the test split; the 19 MB training split is
+  gives the same bytes. The repository ships the test split; the 20 MB training split is
   built on your machine and checked against the shipped files.
 
 **L\*** is the longest tested chain length that the model solves at 95% or better, together
@@ -104,9 +104,10 @@ python3 src/train_loop.py --fresh --data data/dataset_ladder_v2 \
 - On a computer without a GPU, add `--dev cpu --no-amp --no-compile --no-fused`. Expect it to
   be far too slow for a full run.
 
-The trainer writes a checkpoint every `--ckpt_every` steps and can continue with `--resume`.
-It also writes `--out` (a JSON history with one row per test) and refuses to resume when the
-code or the data changed since the checkpoint was made.
+At every test the trainer saves `ckpt_latest.pt`, keeps `ckpt_<step>.pt` when the step is a
+multiple of `--ckpt_every`, and rewrites `--out` (a JSON history with one row per test). It can
+continue with `--resume`, and refuses when the code, the data or the settings changed since the
+checkpoint was made. Every option: [reference](reference.md).
 
 ## References
 
