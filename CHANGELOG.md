@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+Docs:
+
+- New: [getting started](docs/getting-started.md), a [reference](docs/reference.md) of every
+  option, environment variable and output file, `CONTRIBUTING.md`, `SECURITY.md`, `NOTICE` and
+  a 30-second example in `examples/quickstart/`.
+- `tests/test_docs.py` checks links, the README example's output, a reference row and default
+  for every option, the trainer commands in the docs, and the numbers the README quotes.
+- Corrected: the test suite takes minutes, not seconds; the training split is about 20 MB; a
+  numbered checkpoint is kept only at a test step that is a multiple of `--ckpt_every`.
+
 Fixes from the first review round (Gemini found some, I found the rest; every fix has a test
 that fails on the old code, or a check against the logs):
 

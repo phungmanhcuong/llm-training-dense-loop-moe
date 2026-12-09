@@ -1,0 +1,10 @@
+llm-training-dense-loop-moe
+Copyright 2026 phungmanhcuong
+
+This product includes software and data developed by phungmanhcuong. It is licensed under
+the Apache License, Version 2.0; see LICENSE.
+
+results/ holds training logs and histories from the September 2026 study; results/SOURCES.md
+names the original file behind each one. "NVIDIA" and "L4" are trademarks of NVIDIA
+Corporation. "AWS" and "Amazon S3" are trademarks of Amazon.com, Inc. or its affiliates. This
+project is not affiliated with, endorsed by, or sponsored by NVIDIA or Amazon.
