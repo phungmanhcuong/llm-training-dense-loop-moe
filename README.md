@@ -91,7 +91,11 @@ every shorter tested length.
 
 | Path | What it holds |
 |---|---|
-| `src/trainer_core.py` | the model, training loop, evaluation and checkpoints, shared by all three families |
+| `src/trainer_core.py` | the training loop, data loading, warm start and checkpoints, shared by all three families |
+| `src/model.py` | the transformer: attention block, rotary positions, looped forward pass |
+| `src/cli.py` | the trainer's command-line flags and the checks on their values |
+| `src/evaluation.py` | accuracy per chain length on the test split, and the router diagnostics |
+| `src/provenance.py` | file and settings hashes; the list of source files a run records |
 | `src/train_loop.py` | dense and looped models (`--loops 1` is dense) |
 | `src/train_moe.py`, `src/moe_block.py` | MoE models and the MoE layer: router, experts, balance losses |
 | `src/make_dataset.py` | builds the dataset; a fixed random seed gives the same bytes every time |

@@ -8,7 +8,8 @@ In every --moe_every-th layer the feed-forward part becomes --experts experts, a
 The output layer has 122 classes (the 120 answers plus '=' and padding), so an untrained model
 starts near a loss of ln 122 = 4.80, a little above the guessing level of ln 120 = 4.79.
 
-All the code is in trainer_core.py and moe_block.py; this file only picks the model family.
+The training run is in trainer_core.py, the model in model.py and moe_block.py; this file only
+picks the model family.
 """
 from trainer_core import run
 

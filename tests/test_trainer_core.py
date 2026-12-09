@@ -11,10 +11,11 @@ import torch
 from durable_io import atomic_write
 from live_control import apply_control, consume_control, write_control
 from metrics import unpack_bits
-from trainer_core import (
-    LADDER, Model, Remote, effective_config, evaluate, normalize_args, optimizer_for,
-    parser, restore_checkpoint, SCHEMA, sha256_file,
-)
+from cli import normalize_args, parser
+from evaluation import LADDER, evaluate
+from model import Model
+from provenance import sha256_file
+from trainer_core import Remote, effective_config, optimizer_for, restore_checkpoint, SCHEMA
 
 
 def arguments(family="loop", extra=()):

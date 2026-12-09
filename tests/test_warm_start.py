@@ -24,10 +24,10 @@ from unittest.mock import patch
 
 import torch
 
-from trainer_core import (
-    Model, changed_keys, effective_config, load_data, normalize_args, parser,
-    plain_state, sha256_file, source_manifest, warm_start_from,
-)
+from cli import normalize_args, parser
+from model import Model
+from provenance import changed_keys, sha256_file, source_manifest
+from trainer_core import effective_config, load_data, plain_state, warm_start_from
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"

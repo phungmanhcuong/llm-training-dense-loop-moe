@@ -5,7 +5,8 @@
 computes N x K layers deep with the parameters of N. --loops 1 is an ordinary dense model.
 --loop_norm end applies the final LayerNorm once after all K passes instead of after each pass.
 
-All the code is in trainer_core.py; this file only picks the model family.
+The training run is in trainer_core.py and the model in model.py; this file only picks the
+model family.
 """
 from trainer_core import run
 

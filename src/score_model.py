@@ -22,7 +22,10 @@ from pathlib import Path
 import torch
 
 import trainer_core as tc
+from cli import normalize_args, parser
+from evaluation import LADDER, evaluate
 from metrics import contiguous_Lstar
+from model import Model
 
 # Settings that change what the model computes. Everything else only affects training.
 # loop_norm and damp leave every weight name unchanged, so a model rebuilt without them would
@@ -64,9 +67,9 @@ def build(config, vocab, seq):
             argv += [f"--{name}"] if config[name] else []
         else:
             argv += [f"--{name}", str(config[name])]
-    args = tc.parser(family).parse_args(argv)
-    tc.normalize_args(args, family)
-    return tc.Model(args, vocab, seq), args
+    args = parser(family).parse_args(argv)
+    normalize_args(args, family)
+    return Model(args, vocab, seq), args
 
 
 def score(model_path, data_dir):
@@ -76,8 +79,8 @@ def score(model_path, data_dir):
     model.load_state_dict(state, strict=True)
     experts, topk = args.experts, args.topk  # the settings the model was rebuilt with
     with torch.no_grad():
-        accuracy, _, router = tc.evaluate(model, data["test"], manifest, contextlib.nullcontext,
-                                          "cpu", experts=experts, topk=topk)
+        accuracy, _, router = evaluate(model, data["test"], manifest, contextlib.nullcontext,
+                                       "cpu", experts=experts, topk=topk)
     blocks = [
         {"effective_experts": round(row["effective_experts"], 2), "idle_experts": row["dead"],
          "largest_share": round(row["max_share"], 3)}
@@ -97,7 +100,7 @@ def score(model_path, data_dir):
         # Weights only: the fixed RoPE tables are saved with the model but are not parameters.
         "parameters": sum(value.numel() for value in model.parameters()),
         "accuracy": {str(level): round(value, 4) for level, value in accuracy.items()},
-        "L_star": contiguous_Lstar(accuracy, levels=tc.LADDER),
+        "L_star": contiguous_Lstar(accuracy, levels=LADDER),
         "experts": experts,
         "router": blocks,
     }
