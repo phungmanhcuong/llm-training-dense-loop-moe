@@ -51,10 +51,11 @@ def evaluate(model, test, manifest, amp_context, device, experts=1, topk=2,
     totals = None
     old_training = model.training
     model.eval()
+    row_lengths = lengths.tolist()
     try:
         for level in LADDER:
             indices = [index for index in manifest["row_indices"]
-                       if int(lengths[index]) == level]
+                       if row_lengths[index] == level]
             if not indices:
                 raise ValueError(f"missing evaluated level {level}")
             hits = 0

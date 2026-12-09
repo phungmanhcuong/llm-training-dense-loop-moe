@@ -117,6 +117,38 @@ def execution_environment(device):
     }
 
 
+_INT_ONLY = {int}
+
+
+def _check_row(split, index, row, eq):
+    """Raise the first fault of one dataset row: its length, then its input, then its label."""
+    length, x, y = row["L"], row["x"], row["y"]
+    if (type(length) is not int or length not in LADDER or not isinstance(x, list)
+            or len(x) != length + 1):
+        raise ValueError(f"{split}:{index}: invalid length")
+    body = x[:-1]
+    # Every token must be a plain int (not a bool or a float) in [0, 120).
+    if type(x[-1]) is not int or x[-1] != eq or set(map(type, body)) != _INT_ONLY or not (
+        0 <= min(body) and max(body) < 120
+    ):
+        raise ValueError(f"{split}:{index}: invalid input")
+    if type(y) is not int or not 0 <= y < 120:
+        raise ValueError(f"{split}:{index}: invalid label")
+    return length, x, y
+
+
+def _split_tensors(split, rows, eq, pad, seq):
+    """Check every row, then build the padded inputs, labels and lengths in one call each."""
+    padded, labels, lengths = [], [], []
+    for index, row in enumerate(rows):
+        length, x, y = _check_row(split, index, row, eq)
+        padded.append(x + [pad] * (seq - len(x)))
+        labels.append(y)
+        lengths.append(length)
+    return (torch.tensor(padded, dtype=torch.long), torch.tensor(labels, dtype=torch.long),
+            torch.tensor(lengths, dtype=torch.long))
+
+
 def load_data(directory, limit=0):
     directory = Path(directory)
     with open(directory / "meta.json") as stream:
@@ -136,24 +168,9 @@ def load_data(directory, limit=0):
             rows = [json.loads(line) for line in stream]
         if split == "train" and limit:
             rows = rows[:limit]
-        X = torch.full((len(rows), seq), meta["PAD"], dtype=torch.long)
-        Y = torch.empty(len(rows), dtype=torch.long)
-        lengths = torch.empty(len(rows), dtype=torch.long)
-        for index, row in enumerate(rows):
-            L, x, y = row["L"], row["x"], row["y"]
-            if type(L) is not int or L not in LADDER or not isinstance(x, list) or len(x) != L + 1:
-                raise ValueError(f"{split}:{index}: invalid length")
-            if type(x[-1]) is not int or x[-1] != meta["EQ"] or any(
-                type(t) is not int or not 0 <= t < 120 for t in x[:-1]
-            ):
-                raise ValueError(f"{split}:{index}: invalid input")
-            if type(y) is not int or not 0 <= y < 120:
-                raise ValueError(f"{split}:{index}: invalid label")
-            X[index, :len(x)] = torch.tensor(x)
-            Y[index], lengths[index] = y, L
         if not rows:
             raise ValueError(f"empty {split}")
-        data[split] = (X, Y, lengths)
+        data[split] = _split_tensors(split, rows, meta["EQ"], meta["PAD"], seq)
 
     if set(data["test"][2].tolist()) != set(LADDER):
         raise ValueError("test set is missing a planned rung")
