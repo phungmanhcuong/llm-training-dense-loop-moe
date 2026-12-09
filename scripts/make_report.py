@@ -37,7 +37,11 @@ SPEED_ARMS = [  # name, layers, loops, family
     ("K4", 8, 4, "loop"), ("D32", 32, 1, "dense"), ("K8", 8, 8, "loop"),
 ]
 
-EVAL = re.compile(r"^ +(\d+) loss ([\d.]+).*?\| ((?:L\d+ [\d.]+ ?)+)\| L\*=(\d+)")
+# An evaluation line is "<step> loss <loss> ... | L2 <acc> L3 <acc> ... | L*=<n> | ...". It is cut at the bars and each
+# part is read on its own, so the time to read a line grows only in step with its length.
+EVAL_HEAD = re.compile(r" +(\d+) loss ([\d.]+)")
+EVAL_ACC = re.compile(r"L(\d+) ([\d.]+) ?")
+EVAL_LSTAR = re.compile(r" L\*=(\d+)")
 
 
 # ---------------------------------------------------------------- loading
@@ -62,16 +66,43 @@ def load_history(name):
     return rows
 
 
+def accuracy_pairs(part):
+    """The (length, accuracy) pairs of one part of a log line, or None when the part is not a list of them."""
+    if not part.startswith(" "):
+        return None
+    pairs, pos = [], 1
+    while pos < len(part):
+        item = EVAL_ACC.match(part, pos)
+        if item is None:
+            return None
+        pairs.append(item.groups())
+        pos = item.end()
+    return pairs or None
+
+
+def parse_eval_line(line):
+    """(step, loss, pairs, L*) of an evaluation line of a training log, or None for any other line."""
+    head = EVAL_HEAD.match(line)
+    if head is None:
+        return None
+    parts = line.split("|")
+    for part, after in zip(parts[1:], parts[2:]):
+        lstar = EVAL_LSTAR.match(after)
+        pairs = accuracy_pairs(part) if lstar else None
+        if pairs:
+            return int(head.group(1)), float(head.group(2)), pairs, int(lstar.group(1))
+    return None
+
+
 def load_log(path):
     """The evaluation lines of a training log: {step: row}."""
     rows = {}
     for line in Path(path).read_text().splitlines():
-        match = EVAL.match(line)
-        if match:
-            pairs = re.findall(r"L(\d+) ([\d.]+)", match.group(3))
-            rows[int(match.group(1))] = checked_lstar({"step": int(match.group(1)), "loss": float(match.group(2)),
-                                                       "acc": {k: float(v) for k, v in pairs},
-                                                       "L_star": int(match.group(4))}, Path(path).name)
+        parsed = parse_eval_line(line)
+        if parsed:
+            step, loss, pairs, lstar = parsed
+            rows[step] = checked_lstar({"step": step, "loss": loss, "acc": {k: float(v) for k, v in pairs},
+                                        "L_star": lstar}, Path(path).name)
     return rows
 
 
