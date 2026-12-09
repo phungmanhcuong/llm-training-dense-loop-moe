@@ -16,8 +16,8 @@ jobs:
     uses: phungmanhcuong/sonar-ci/.github/workflows/sonar.yml@4573201ca6bf40fa65acd11a5f582162be02503f # v1.2.0
     with:
       language: python
-      setup-command: "pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install pytest pytest-cov"
-      test-command: "pytest -q --cov=. --cov-report=xml:coverage.xml"
+      setup-command: "pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install pytest pytest-cov safetensors numpy"
+      test-command: "python src/make_dataset.py data/dataset_ladder_v2 && pytest -q --cov=. --cov-report=xml:coverage.xml"
       python-version: "3.13"
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
