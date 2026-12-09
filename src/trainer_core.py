@@ -1,4 +1,8 @@
-import argparse
+"""The training run: data loading, optimizer, warm start, checkpoints, remote copies and the loop.
+
+The model is in model.py, the command-line settings in cli.py, the evaluation in evaluation.py
+and the content hashes in provenance.py. Their public names are still importable from here.
+"""
 from contextlib import nullcontext
 import hashlib
 import io
@@ -15,13 +19,24 @@ import time
 import uuid
 
 import torch
-from torch import nn
 from torch.nn import functional as F
-from torch.utils import checkpoint as activation_checkpoint
 
+from cli import normalize_args, parser
 from durable_io import atomic_json, atomic_write, fsync_directory
+from evaluation import LADDER, diagnostic_flags, evaluate
 from live_control import apply_control, consume_control
-from metrics import contiguous_Lstar, final_Lstar, pack_bits
+from metrics import contiguous_Lstar, final_Lstar
+from model import Block, Model, apply_rope, rope_tables
+from provenance import changed_keys, json_sha256, sha256_file, source_manifest, valid_sha256
+
+__all__ = [
+    "Block", "COHORT", "LADDER", "Model", "Remote", "SCHEMA", "WARM_RECORD_SCHEMA",
+    "apply_rope", "changed_keys", "diagnostic_flags", "effective_config", "evaluate",
+    "execution_environment", "json_sha256", "load_checkpoint_snapshot", "load_data",
+    "normalize_args", "optimizer_for", "parser", "plain_state", "restore_checkpoint",
+    "rope_tables", "run", "scientific_identity", "sha256_file", "source_manifest",
+    "valid_sha256", "validate_warm_record", "warm_start_from",
+]
 
 # 🟡 Deploy this revision separately; do not replace imported files beneath live jobs.
 # Checkpoint container schema 3 is retained so completed arm-A parents remain readable.
@@ -29,37 +44,6 @@ from metrics import contiguous_Lstar, final_Lstar, pack_bits
 SCHEMA = 3
 WARM_RECORD_SCHEMA = 1
 COHORT = "loop-warm-review-v4"
-LADDER = [2, 3, 4, 5, 6, 8, 10, 12, 16]
-
-
-def sha256_file(path):
-    digest = hashlib.sha256()
-    with open(path, "rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
-def json_sha256(value):
-    return hashlib.sha256(json.dumps(
-        value, sort_keys=True, separators=(",", ":"), allow_nan=False
-    ).encode("utf-8")).hexdigest()
-
-
-def valid_sha256(value):
-    return (
-        isinstance(value, str)
-        and len(value) == 64
-        and all(character in "0123456789abcdef" for character in value)
-    )
-
-
-def changed_keys(left, right):
-    # 🟢 Missing and explicitly null are different declarations.
-    return sorted(
-        key for key in set(left) | set(right)
-        if key not in left or key not in right or left[key] != right[key]
-    )
 
 
 def load_checkpoint_snapshot(path, expected_sha256=""):
@@ -77,18 +61,6 @@ def load_checkpoint_snapshot(path, expected_sha256=""):
     if not isinstance(value, dict):
         raise ValueError("checkpoint must be an object")
     return value, digest
-
-
-def source_manifest(family="loop"):
-    root = Path(__file__).resolve().parent
-    names = [
-        "trainer_core.py", "metrics.py", "live_control.py", "durable_io.py",
-        "train_loop.py" if family == "loop" else "train_moe.py",
-    ]
-    if family != "loop":
-        names.append("moe_block.py")
-    # 🟢 An unrelated family's entry point is not an executable dependency.
-    return {name: sha256_file(root / name) for name in names}
 
 
 def execution_environment(device):
@@ -145,155 +117,6 @@ def execution_environment(device):
     }
 
 
-def parser(family):
-    p = argparse.ArgumentParser()
-    for name, default in (
-        ("layers", 8), ("loops", 1), ("d", 256), ("dff", 1024), ("heads", 4),
-        ("steps", 30000), ("batch", 32), ("warmup", 1000), ("every", 2000),
-        ("seed", 1337), ("limit", 0), ("ckpt_every", 10000), ("s3_secs", 1200),
-        ("bench", 0), ("bench_skip", 0),
-    ):
-        p.add_argument("--" + name, type=int, default=default)
-    for name, default in (("lr", 3e-4), ("wd", 0.1), ("clip", 5.0)):
-        p.add_argument("--" + name, type=float, default=default)
-    for name, default in (
-        ("data", "dataset_ladder_v2"), ("out", "result.json"),
-        ("dev", "cuda"), ("ckpt_dir", "ckpt"), ("s3_uri", ""), ("resume", ""),
-        ("compile_mode", "reduce-overhead"),
-    ):
-        p.add_argument("--" + name, default=default)
-    for name in ("amp", "compile", "fused", "bucket"):
-        p.add_argument("--" + name, action=argparse.BooleanOptionalAction, default=True)
-    p.add_argument("--tf32", action="store_true")
-    p.add_argument("--pos", choices=("learned", "rope"), default="learned")
-    p.add_argument("--fresh", action="store_true")
-    p.add_argument("--legacy_resume", action="store_true")
-
-    # 🟢 A warm start loads weights into a NEW trajectory. The parent's optimizer,
-    # scheduler, RNG, completed-update count, and metric history are not restored.
-    p.add_argument("--warm_from", default="")
-    # 🔴 A pathname is not an expected identity. The launcher must pass the gate's
-    # digest through to the actual loader, including on parentless spot recovery.
-    p.add_argument("--warm_parent_sha256", default="")
-    # 🟡 Accept a parent written by an EARLIER schema, with the skew RECORDED, not hidden.
-    # Arm D and every checkpoint predating the 2026-09-12 release is schema 2: it has no
-    # "registered_endpoint_complete" key, and its step counter is one ahead of its
-    # launch_config["steps"] (50001 vs 50000). Those are known, named differences in the
-    # writer, not evidence about the run. Nothing else is relaxed: dataset hashes, tensor
-    # keys, dtypes, completion and not-stopped are all still enforced.
-    p.add_argument("--warm_legacy_schema", action="store_true")
-    p.add_argument("--allow_environment_change", action="store_true")
-    p.add_argument("--interrupt_after", type=int, default=0)
-    # 🟡 Zero disables the interruption hook; it does NOT request a step-zero exit.
-    # The initial checkpoint, written before any update, is the step-zero artifact.
-    # 🟢 Depth-1024 arms (2026-09-18). Both default OFF, so every existing launch line is
-    # unchanged; both enter launch_config because they change the executed graph.
-    #   --act_ckpt       recompute each block application during backward instead of
-    #                    storing its activations: memory O(1) in depth, ~one extra forward.
-    #   --compile_scope  model = one unrolled graph of layers*loops applications (today's
-    #                    path); block = compile each Block once and keep the Python loop,
-    #                    so compile time and inductor host memory stop growing with depth.
-    p.add_argument("--act_ckpt", action=argparse.BooleanOptionalAction, default=False)
-    p.add_argument("--compile_scope", choices=("model", "block"), default="model")
-    if family == "loop":
-        p.add_argument("--loop_norm", choices=("inside", "end"), default="inside")
-        # 🟡 Default True keeps the declared Loop treatment (every parameter decays).
-        # wd 1.0 at lr 7.6e-5 shrinks any parameter the gradient does not hold by
-        # exp(-lr*wd*steps) = exp(-3.8) over 50,000 steps; with all-parameter decay the
-        # MoE run measured LayerNorm gains of 0.003-0.012 (2026-09-06). --no-decay_norms
-        # applies the MoE grouping instead: >=2-D weights decay, 1-D parameters do not.
-        p.add_argument("--decay_norms", action=argparse.BooleanOptionalAction, default=True)
-        p.add_argument("--init_depth", type=int, default=0)
-        p.add_argument("--damp", action="store_true")
-        p.add_argument("--damp_compensate", action="store_true")
-        p.add_argument("--cot", action="store_true")
-    else:
-        p.add_argument("--experts", type=int, default=1)
-        p.add_argument("--topk", type=int, default=2)
-        p.add_argument("--moe_every", type=int, default=2)
-        p.add_argument("--moe_offset", type=int, default=0)
-        p.add_argument("--aux_alpha", type=float, default=0.01)
-        p.add_argument("--z_beta", type=float, default=0.001)
-        p.add_argument("--dispatch", choices=("static", "sparse_eager"), default="static")
-    return p
-
-
-def normalize_args(args, family):
-    args.family = family
-    defaults = {
-        "experts": 1, "topk": 2, "moe_every": 2, "moe_offset": 0,
-        "aux_alpha": 0.0, "z_beta": 0.0, "dispatch": "static",
-        "loop_norm": "inside", "init_depth": 0, "damp": False,
-        "damp_compensate": False, "cot": False,
-        "act_ckpt": False, "compile_scope": "model",
-        # The MoE optimizer never decays 1-D weights or routers, so record that, not the opposite.
-        "decay_norms": family == "loop",
-    }
-    for name, value in defaults.items():
-        if not hasattr(args, name):
-            setattr(args, name, value)
-    for name in ("layers", "loops", "d", "dff", "heads", "steps", "batch",
-                 "warmup", "every", "ckpt_every", "s3_secs"):
-        if getattr(args, name) <= 0:
-            raise ValueError(f"{name} must be positive")
-    if args.d % args.heads or (args.pos == "rope" and (args.d // args.heads) % 2):
-        raise ValueError("head dimension must divide d and be even for RoPE")
-    if args.experts < 1 or args.moe_every < 1:
-        raise ValueError("invalid expert/block configuration")
-    if args.experts > 1 and not 1 <= args.topk <= args.experts:
-        raise ValueError("require 1 <= topk <= experts")
-    if args.experts > 1 and not any(
-        (index + 1 + args.moe_offset) % args.moe_every == 0
-        for index in range(args.layers)
-    ):
-        raise ValueError("configuration contains no MoE blocks")
-    if args.compile and args.experts > 1 and args.dispatch == "sparse_eager":
-        raise ValueError("sparse_eager requires --no-compile")
-    if args.act_ckpt and args.experts > 1:
-        # 🔴 MoEFFN publishes aux/z through block.moe.last as a forward side effect; a
-        # recomputed forward would publish them again inside backward. Dense only.
-        raise ValueError("--act_ckpt supports dense blocks only")
-    if args.damp_compensate and not args.damp:
-        raise ValueError("--damp_compensate requires --damp")
-    if args.init_depth < 0 or args.limit < 0:
-        raise ValueError("negative init_depth or limit")
-    if min(args.bench, args.bench_skip, args.interrupt_after) < 0:
-        raise ValueError("negative benchmark or interruption setting")
-    for name in ("aux_alpha", "z_beta"):
-        if not math.isfinite(getattr(args, name)) or getattr(args, name) < 0:
-            raise ValueError(f"{name} must be finite and nonnegative")
-    if args.cot:
-        raise ValueError("--cot requires a separately specified chain dataset and objective")
-    if not 0 < args.lr <= 1e-2 or not math.isfinite(args.lr):
-        raise ValueError("invalid lr")
-    if not math.isfinite(args.wd) or args.wd < 0 or not math.isfinite(args.clip) or args.clip <= 0:
-        raise ValueError("invalid wd or clip")
-    if args.bench and not 1 <= args.bench_skip < args.bench <= args.steps:
-        raise ValueError("require 1 <= bench_skip < bench <= steps")
-    if not args.bench and args.bench_skip:
-        raise ValueError("--bench_skip requires --bench")
-    if args.fresh == bool(args.resume):
-        raise ValueError("specify exactly one of --fresh and --resume")
-
-    if args.warm_parent_sha256 and not valid_sha256(args.warm_parent_sha256):
-        raise ValueError("--warm_parent_sha256 must be a lowercase SHA256 digest")
-    if args.warm_parent_sha256 and not args.warm_from:
-        raise ValueError("--warm_parent_sha256 requires --warm_from")
-    # 🔴 The unconditional existence check made parentless recovery unreachable,
-    # despite restore_checkpoint's supposed absent-parent branch.
-    if args.fresh and args.warm_from and not Path(args.warm_from).is_file():
-        raise ValueError(f"--warm_from parent not found: {args.warm_from}")
-    if args.resume and args.warm_from and not Path(args.warm_from).exists():
-        if not args.warm_parent_sha256:
-            raise ValueError("absent warm parent on resume requires --warm_parent_sha256")
-    if args.legacy_resume:
-        raise ValueError(
-            "legacy migration is not implemented safely; use original code or an audited transform"
-        )
-    args.stop_requested = False
-    return args
-
-
 def load_data(directory, limit=0):
     directory = Path(directory)
     with open(directory / "meta.json") as stream:
@@ -348,159 +171,6 @@ def load_data(directory, limit=0):
     return meta, data, hashes, manifest
 
 
-def rope_tables(head_dim, seq):
-    inverse = 1 / (10000.0 ** (torch.arange(0, head_dim, 2).float() / head_dim))
-    angle = torch.outer(torch.arange(seq).float(), inverse)
-    # 🟡 Model.double() promotes already-rounded fp32 tables, not exact fp64 trig.
-    return angle.cos(), angle.sin()
-
-
-def apply_rope(value, cosine, sine):
-    T = value.shape[2]
-    c = cosine[:T].to(value.dtype)[None, None]
-    s = sine[:T].to(value.dtype)[None, None]
-    even, odd = value[..., 0::2], value[..., 1::2]
-    return torch.stack((even * c - odd * s, even * s + odd * c), -1).flatten(-2)
-
-
-class Block(nn.Module):
-    def __init__(self, args, experts):
-        super().__init__()
-        self.n1 = nn.LayerNorm(args.d)
-        self.n2 = nn.LayerNorm(args.d)
-        self.h, self.dk = args.heads, args.d // args.heads
-        self.qkv = nn.Linear(args.d, 3 * args.d, bias=False)
-        self.o = nn.Linear(args.d, args.d, bias=False)
-        self.moe = None
-        self.damp = 1 / args.loops if args.damp else 1.0
-        if experts > 1:
-            from moe_block import MoEFFN
-            self.moe = MoEFFN(args.d, args.dff, experts, args.topk, args.dispatch)
-        else:
-            self.fc1 = nn.Linear(args.d, args.dff)
-            self.fc2 = nn.Linear(args.dff, args.d)
-
-    def forward(self, x, cosine=None, sine=None):
-        B, T, D = x.shape
-        q, k, v = [
-            value.view(B, T, self.h, self.dk).transpose(1, 2)
-            for value in self.qkv(self.n1(x)).chunk(3, -1)
-        ]
-        if cosine is not None:
-            q, k = apply_rope(q, cosine, sine), apply_rope(k, cosine, sine)
-        # 🟢 SDPA's default dropout is zero; LayerNorm has no running statistics.
-        attention = F.scaled_dot_product_attention(q, k, v, is_causal=True)
-        x = x + self.damp * self.o(attention.transpose(1, 2).reshape(B, T, D))
-        ff = self.moe(self.n2(x)) if self.moe is not None else self.fc2(
-            F.gelu(self.fc1(self.n2(x)))
-        )
-        return x + self.damp * ff
-
-
-class Model(nn.Module):
-    def __init__(self, args, vocab, seq):
-        super().__init__()
-        self.K, self.pos_type, self.loop_norm = args.loops, args.pos, args.loop_norm
-        # 🟢 Absent means OFF: pre-existing constructors (the equivalence tests, use_model,
-        # the export stub) pass a bare namespace, and OFF is the arithmetic they had.
-        self.act_ckpt = bool(getattr(args, "act_ckpt", False))
-        # 🟢 Filled by run() under --compile_scope block. A plain list keeps the compiled
-        # wrappers out of state_dict and out of the parameter registry; evaluation runs
-        # the eager blocks exactly as the model-scope path does today.
-        self.compiled_layers = None
-        self.emb = nn.Embedding(vocab, args.d)
-        if args.pos == "learned":
-            self.pos = nn.Embedding(seq, args.d)
-        else:
-            cosine, sine = rope_tables(args.d // args.heads, seq)
-            self.register_buffer("rope_cos", cosine)
-            self.register_buffer("rope_sin", sine)
-        self.layers = nn.ModuleList([
-            Block(args, args.experts if (
-                args.experts > 1 and (index + 1 + args.moe_offset) % args.moe_every == 0
-            ) else 1)
-            for index in range(args.layers)
-        ])
-        self.norm = nn.LayerNorm(args.d)
-        self.head = nn.Linear(args.d, vocab, bias=False)
-        for module in self.modules():
-            if isinstance(module, (nn.Linear, nn.Embedding)):
-                nn.init.normal_(module.weight, 0, 0.02)
-            if isinstance(module, nn.Linear) and module.bias is not None:
-                nn.init.zeros_(module.bias)
-
-        # 🟢 At fixed shapes, init_depth changes scales, not the RNG draw count.
-        # A complete warm load overwrites these initialized parameters and buffers.
-        # This does not make arbitrary configuration flags inert: damping, head count,
-        # normalization placement, and K affect the forward even at identical weights.
-        self.init_depth = args.init_depth or args.layers * args.loops
-        scale = 0.02 / math.sqrt(2 * self.init_depth)
-        for block in self.layers:
-            nn.init.normal_(block.o.weight, 0, scale)
-            if block.moe is not None:
-                for expert in block.moe.fc2:
-                    nn.init.normal_(expert.weight, 0, scale)
-            else:
-                nn.init.normal_(block.fc2.weight, 0, scale)
-        if args.damp_compensate:
-            with torch.no_grad():
-                for block in self.layers:
-                    block.o.weight.mul_(args.loops)
-                    outputs = block.moe.fc2 if block.moe is not None else (block.fc2,)
-                    for output in outputs:
-                        output.weight.mul_(args.loops)
-                        if output.bias is not None:
-                            output.bias.mul_(args.loops)
-
-    def forward(self, x):
-        h = self.emb(x)
-        if self.pos_type == "learned":
-            h = h + self.pos(torch.arange(x.shape[1], device=x.device))
-            cosine = sine = None
-        else:
-            cosine, sine = self.rope_cos, self.rope_sin
-        aux, z, diagnostics = [], [], []
-        # 🟢 One ModuleList, one unrolled graph, one backward, summed gradients from
-        # every application. There is no hidden-state reset or detach between passes.
-        layers = self.layers
-        if self.compiled_layers is not None and self.training:
-            layers = self.compiled_layers
-        recompute = self.act_ckpt and torch.is_grad_enabled()
-        for _ in range(self.K):
-            for index, block in enumerate(self.layers):
-                if recompute:
-                    h = activation_checkpoint.checkpoint(
-                        layers[index], h, cosine, sine, use_reentrant=False
-                    )
-                else:
-                    h = layers[index](h, cosine, sine)
-                if block.moe is not None:
-                    record = block.moe.last
-                    # 🟢 The supplied MoEFFN creates new aux/z tensors each call.
-                    # Capture each application now, rather than reading only the last
-                    # pass. The mean defines regularizer weighting, not gradient averaging.
-                    aux.append(record["aux"].clone())
-                    z.append(record["z"].clone())
-                    diagnostics.append((
-                        record["counts"].clone(),
-                        record["max_prob_sum"].clone(),
-                        record["n_tokens"],
-                    ))
-            if self.loop_norm == "inside":
-                h = self.norm(h)
-        if self.loop_norm == "end":
-            h = self.norm(h)
-        # 🟡 Tiling equivalence is functional at equal weights, not equality of AdamW
-        # trajectories after the untied copies receive separate updates.
-        zero = h.new_zeros((), dtype=torch.float32)
-        return (
-            self.head(h),
-            torch.stack(aux).mean() if aux else zero,
-            torch.stack(z).mean() if z else zero,
-            tuple(diagnostics),
-        )
-
-
 def optimizer_for(model, args):
     if args.family == "loop" and args.decay_norms:
         # 🟡 Preserve the declared treatment: ALL Loop parameters receive decay.
@@ -525,77 +195,6 @@ def optimizer_for(model, args):
     return torch.optim.AdamW(
         groups, lr=args.lr, betas=(0.9, 0.98), fused=args.fused
     ), names
-
-
-def diagnostic_flags(records, experts, topk, step, gate):
-    flags = []
-    if not records:
-        return flags
-    mx = max(row["max_share"] for row in records)
-    eff = min(row["effective_experts"] for row in records)
-    lift = min(row["prob_lift"] for row in records)
-    if topk < experts and topk * mx > 0.80:
-        flags.append("HIGH-SLOT-CONCENTRATION")
-    if 2 * topk < experts and eff < 2 * topk:
-        flags.append("LOW-EFFECTIVE-EXPERT-COUNT")
-    if step >= gate and lift < 0.02:
-        flags.append("LOW-PROBABILITY-LIFT")
-    return flags
-
-
-@torch.no_grad()
-def evaluate(model, test, manifest, amp_context, device, experts=1, topk=2,
-             step=0, gate=0, batch_size=512):
-    X, Y, lengths = test
-    acc = {}
-    bits = []
-    totals = None
-    old_training = model.training
-    model.eval()
-    try:
-        for level in LADDER:
-            indices = [index for index in manifest["row_indices"]
-                       if int(lengths[index]) == level]
-            if not indices:
-                raise ValueError(f"missing evaluated level {level}")
-            hits = 0
-            for start in range(0, len(indices), batch_size):
-                idx = torch.tensor(indices[start:start + batch_size], dtype=torch.long)
-                xb, yb = X[idx].to(device), Y[idx].to(device)
-                with amp_context():
-                    logits, _, _, diagnostics = model(xb)
-                predicted = logits[:, level].argmax(-1)
-                correct = predicted.eq(yb).cpu().tolist()
-                bits.extend(correct)
-                hits += sum(correct)
-                if diagnostics:
-                    if totals is None:
-                        totals = [[torch.zeros_like(c, device="cpu", dtype=torch.float64),
-                                   0.0, 0] for c, _, _ in diagnostics]
-                    if len(totals) != len(diagnostics):
-                        raise ValueError("router application count changed during evaluation")
-                    for total, (counts, mp_sum, tokens) in zip(totals, diagnostics):
-                        total[0] += counts.double().cpu()
-                        total[1] += float(mp_sum)
-                        total[2] += tokens
-            acc[level] = hits / len(indices)
-    finally:
-        model.train(old_training)
-
-    if totals:
-        from moe_block import summarize_router
-        records = [summarize_router(*total) for total in totals]
-    else:
-        records = []
-    router = {
-        "per_application": records,
-        # 🟡 PAD remains in MoE regularization/diagnostics; masking it is a treatment change.
-        "scope": "all test rows, all sequence positions including PAD, per block application",
-        "flags": diagnostic_flags(records, experts, topk, step, gate),
-        "flag_gate_step": gate,
-        "exclusion": False,
-    }
-    return acc, pack_bits(bits), router
 
 
 def effective_config(args):

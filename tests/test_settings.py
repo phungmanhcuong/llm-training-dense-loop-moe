@@ -1,9 +1,10 @@
 """The settings a run records must say what the run really did."""
+import cli
 import trainer_core as tc
 
 
 def settings(family, argv):
-    return tc.normalize_args(tc.parser(family).parse_args(["--fresh"] + argv), family)
+    return cli.normalize_args(cli.parser(family).parse_args(["--fresh"] + argv), family)
 
 
 def test_moe_runs_record_that_1d_weights_are_not_decayed():

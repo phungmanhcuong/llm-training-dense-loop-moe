@@ -137,12 +137,13 @@ def load_seeds():
 def non_embedding_parameters(layers, loops):
     """Count with the real model code, so the table cannot disagree with the trainer."""
     sys.path.insert(0, str(ROOT / "src"))
-    import trainer_core as tc
+    import cli
+    from model import Model
 
-    args = tc.parser("loop").parse_args(["--fresh", "--layers", str(layers), "--loops", str(loops), "--d", "256",
+    args = cli.parser("loop").parse_args(["--fresh", "--layers", str(layers), "--loops", str(loops), "--d", "256",
                                          "--dff", "1024", "--heads", "4", "--pos", "rope"])
-    tc.normalize_args(args, "loop")
-    model = tc.Model(args, 122, 18)
+    cli.normalize_args(args, "loop")
+    model = Model(args, 122, 18)
     return sum(p.numel() for p in model.parameters()) - model.emb.weight.numel()
 
 

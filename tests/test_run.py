@@ -94,7 +94,9 @@ def test_entry_points_train_their_family(trainer, monkeypatch, script, extra):
     assert exit_info.value.code == 0
     result = run.result()
     assert result["args"]["family"] == family
-    assert set(result["source_hashes"]) >= {script, "trainer_core.py"}
+    assert set(result["source_hashes"]) >= {
+        script, "trainer_core.py", "model.py", "cli.py", "evaluation.py", "provenance.py",
+    }
     assert ("moe_block.py" in result["source_hashes"]) == (family == "moe")
     applications = result["hist"][-1]["router"]["per_application"]
     assert len(applications) == (1 if family == "moe" else 0)

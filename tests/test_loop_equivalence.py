@@ -14,7 +14,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from trainer_core import Model
+from model import Model
 
 
 def config(*, layers=2, loops=3, pos="rope", loop_norm="end", init_depth=0):
